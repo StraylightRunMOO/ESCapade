@@ -14,6 +14,7 @@
 #define ESC_BUILDING 1
 
 #include "internal.h"
+#include "graphics.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -23,6 +24,7 @@
 
 #define ESC_MAX_PARAMS 16
 #define ESC_OSC_BUF_MAX 4096
+#define ESC_STRING_MAX (2u * 1024u * 1024u)
 #define ESC_INTERMEDIATE_MAX 4
 
 /* xterm/ANSI 256-color palette (compressed from the legacy init_color_palette).
@@ -83,9 +85,12 @@ struct esc_parser {
     bool private_csi;   /* '?' prefix */
     char intermediates[ESC_INTERMEDIATE_MAX + 1];
     int32_t nintermediates;
-    char osc_buf[ESC_OSC_BUF_MAX];
+    char *osc_buf;
+    size_t osc_cap;
     int32_t osc_len;
     bool osc_saw_esc;
+    uint8_t string_intro; /* '_' APC, 'P' DCS, ']' OSC, 'X' SOS, '^' PM */
+    uint8_t dcs_final;
 
     /* UTF-8 reassembly */
     uint32_t utf8_min;
@@ -99,6 +104,8 @@ struct esc_parser {
     /* SGR state mirrored from legacy GraphicsRendition */
     esc_cell_attrs gr;
 };
+
+static void esc_transition(esc_parser *p, esc_pstate s);
 
 static uint32_t esc_palette(const esc_parser *p, int idx) {
     if (idx >= 0 && (size_t)idx < p->owner->opts.palette_len && p->owner->opts.palette)
@@ -145,6 +152,25 @@ static void esc_parser_param_sep(esc_parser *p) {
     p->param_started = false;
 }
 
+static bool esc_parser_str_push(esc_parser *p, uint8_t b) {
+    if (p->osc_len < 0 || (size_t)p->osc_len >= ESC_STRING_MAX)
+        return false;
+    if (!p->osc_buf || (size_t)p->osc_len + 1 >= p->osc_cap) {
+        size_t ncap = p->osc_cap ? p->osc_cap * 2u : 4096u;
+        if (ncap > ESC_STRING_MAX)
+            ncap = ESC_STRING_MAX;
+        if ((size_t)p->osc_len + 1 >= ncap)
+            return false;
+        char *n = (char *)realloc(p->osc_buf, ncap);
+        if (!n)
+            return false;
+        p->osc_buf = n;
+        p->osc_cap = ncap;
+    }
+    p->osc_buf[p->osc_len++] = (char)b;
+    return true;
+}
+
 static void esc_parser_add_intermediate(esc_parser *p, char c) {
     if (p->nintermediates < ESC_INTERMEDIATE_MAX) {
         p->intermediates[p->nintermediates++] = c;
@@ -170,9 +196,10 @@ static void esc_cursor_set(struct esc_terminal *t, int32_t row, int32_t col) {
 }
 
 static void esc_newline(struct esc_terminal *t) {
-    if (t->cursor.row == esc_buffer_scroll_bot(t->buf))
+    if (t->cursor.row == esc_buffer_scroll_bot(t->buf)) {
         esc_buffer_scroll_up(t->buf, 1, t->default_attrs);
-    else if (t->cursor.row + 1 < esc_buffer_rows(t->buf))
+        esc_graphics_scroll_up(t, 1);
+    } else if (t->cursor.row + 1 < esc_buffer_rows(t->buf))
         ++t->cursor.row;
 }
 
@@ -648,8 +675,9 @@ static void esc_esc_dispatch(esc_parser *p, uint8_t b) {
         esc_newline(t);
         break;
     case 'M': /* RI — reverse index */
-        if (t->cursor.row == esc_buffer_scroll_top(t->buf))
+        if (t->cursor.row == esc_buffer_scroll_top(t->buf)) {
             esc_buffer_scroll_down(t->buf, 1, t->default_attrs);
+        }
         else if (t->cursor.row > 0)
             --t->cursor.row;
         break;
@@ -760,7 +788,7 @@ static void esc_osc_set_color_pair(struct esc_terminal *t, int role, const char 
 static void esc_osc_dispatch(esc_parser *p) {
     struct esc_terminal *t = p->owner;
     /* Format: <Ps>;<Pt> */
-    if (p->osc_len <= 0 || p->osc_len >= ESC_OSC_BUF_MAX)
+    if (p->osc_len <= 0 || !p->osc_buf)
         return;
     /* Trim trailing ESC if present (we got ST as ESC \). */
     int32_t end = p->osc_len;
@@ -909,6 +937,9 @@ static void esc_osc_dispatch(esc_parser *p) {
     case 112:
         esc_terminal_reset_color(t, ESC_COLOR_CURSOR);
         break;
+    case 1337:
+        esc_graphics_iterm(t, body, body_len);
+        break;
     case 52: {
         /* OSC 52 ; Pc ; Pd ST — set clipboard. Pc is a target list
          * (c=CLIPBOARD, p=PRIMARY, s=SELECTION, 0-7=xterm cut-buffers,
@@ -993,6 +1024,33 @@ static void esc_osc_dispatch(esc_parser *p) {
     }
 }
 
+static void esc_apc_dispatch(esc_parser *p) {
+    if (!p->osc_buf || p->osc_len <= 0)
+        return;
+    if (p->string_intro == '_' && p->osc_buf[0] == 'G')
+        esc_graphics_apc(p->owner, p->osc_buf + 1, (size_t)p->osc_len - 1);
+}
+
+static void esc_dcs_dispatch(esc_parser *p) {
+    if (p->dcs_final == 'q' && p->osc_buf && p->osc_len > 0)
+        esc_graphics_sixel(p->owner, p->params, p->nparams, p->osc_buf, (size_t)p->osc_len);
+}
+
+static void esc_string_terminate(esc_parser *p) {
+    if (p->osc_buf && (size_t)p->osc_len < p->osc_cap)
+        p->osc_buf[p->osc_len] = '\0';
+    if (p->state == ESC_PS_OSC_STRING)
+        esc_osc_dispatch(p);
+    else if (p->state == ESC_PS_SOS_PM_APC)
+        esc_apc_dispatch(p);
+    else if (p->state == ESC_PS_DCS_PASSTHROUGH)
+        esc_dcs_dispatch(p);
+    p->osc_len = 0;
+    p->osc_saw_esc = false;
+    p->dcs_final = 0;
+    esc_transition(p, ESC_PS_GROUND);
+}
+
 /* ---- State machine ----------------------------------------------------- */
 
 static void esc_transition(esc_parser *p, esc_pstate s) { p->state = s; }
@@ -1009,7 +1067,9 @@ static void esc_process_byte(esc_parser *p, uint8_t b) {
         esc_handle_print_cp(p, 0xfffd);
     }
     if (b == 0x1b && p->state != ESC_PS_OSC_STRING && p->state != ESC_PS_DCS_ENTRY &&
-        p->state != ESC_PS_DCS_PASSTHROUGH && p->state != ESC_PS_SOS_PM_APC) {
+        p->state != ESC_PS_DCS_PARAM && p->state != ESC_PS_DCS_INTERMEDIATE &&
+        p->state != ESC_PS_DCS_IGNORE && p->state != ESC_PS_DCS_PASSTHROUGH &&
+        p->state != ESC_PS_SOS_PM_APC) {
         p->has_cluster = false;
         esc_parser_clear_pi(p);
         p->state = ESC_PS_ESCAPE;
@@ -1041,11 +1101,19 @@ static void esc_process_byte(esc_parser *p, uint8_t b) {
         } else if (b == 0x5D) {
             p->osc_len = 0;
             p->osc_saw_esc = false;
+            p->string_intro = ']';
             esc_transition(p, ESC_PS_OSC_STRING);
         } else if (b == 0x50) {
             esc_parser_clear_pi(p);
+            p->osc_len = 0;
+            p->osc_saw_esc = false;
+            p->string_intro = 'P';
+            p->dcs_final = 0;
             esc_transition(p, ESC_PS_DCS_ENTRY);
-        } else if (b >= 0x58 && b <= 0x5E) {
+        } else if (b == 0x5F || b == 0x58 || b == 0x5E) {
+            p->osc_len = 0;
+            p->osc_saw_esc = false;
+            p->string_intro = b;
             esc_transition(p, ESC_PS_SOS_PM_APC);
         } else if (b >= 0x30 && b <= 0x7E) {
             esc_esc_dispatch(p, b);
@@ -1128,32 +1196,109 @@ static void esc_process_byte(esc_parser *p, uint8_t b) {
 
     case ESC_PS_OSC_STRING:
         if (b == 0x07) { /* BEL terminator */
-            esc_osc_dispatch(p);
-            esc_transition(p, ESC_PS_GROUND);
+            esc_string_terminate(p);
         } else if (p->osc_saw_esc) {
-            if (b == 0x5C) { /* ST = ESC \\ */
-                esc_osc_dispatch(p);
-            } /* else: malformed */
-            esc_transition(p, ESC_PS_GROUND);
+            if (b == 0x5C) /* ST = ESC \\ */
+                esc_string_terminate(p);
+            else
+                esc_transition(p, ESC_PS_GROUND);
         } else if (b == 0x1B) {
             p->osc_saw_esc = true;
-        } else if (p->osc_len < ESC_OSC_BUF_MAX - 1) {
-            p->osc_buf[p->osc_len++] = (char)b;
+        } else {
+            esc_parser_str_push(p, b);
         }
         break;
 
     case ESC_PS_DCS_ENTRY:
+        if (b >= 0x40 && b <= 0x7E) {
+            p->dcs_final = b;
+            p->osc_len = 0;
+            p->osc_saw_esc = false;
+            esc_transition(p, b == 'q' ? ESC_PS_DCS_PASSTHROUGH : ESC_PS_DCS_IGNORE);
+        } else if (b == 0x3F) {
+            p->private_csi = true;
+            esc_transition(p, ESC_PS_DCS_PARAM);
+        } else if (b >= 0x30 && b <= 0x39) {
+            esc_parser_add_param_digit(p, (char)b);
+            esc_transition(p, ESC_PS_DCS_PARAM);
+        } else if (b == 0x3B) {
+            esc_parser_param_sep(p);
+            esc_transition(p, ESC_PS_DCS_PARAM);
+        } else if (b >= 0x20 && b <= 0x2F) {
+            esc_parser_add_intermediate(p, (char)b);
+            esc_transition(p, ESC_PS_DCS_INTERMEDIATE);
+        } else if (b == 0x07) {
+            esc_transition(p, ESC_PS_GROUND);
+        } else if (p->osc_saw_esc && b == 0x5C) {
+            esc_transition(p, ESC_PS_GROUND);
+        } else if (b == 0x1B) {
+            p->osc_saw_esc = true;
+        }
+        break;
+
     case ESC_PS_DCS_PARAM:
+        if (b >= 0x40 && b <= 0x7E) {
+            p->dcs_final = b;
+            p->osc_len = 0;
+            p->osc_saw_esc = false;
+            esc_transition(p, b == 'q' ? ESC_PS_DCS_PASSTHROUGH : ESC_PS_DCS_IGNORE);
+        } else if (b >= 0x30 && b <= 0x39) {
+            esc_parser_add_param_digit(p, (char)b);
+        } else if (b == 0x3B) {
+            esc_parser_param_sep(p);
+        } else if (b >= 0x20 && b <= 0x2F) {
+            esc_parser_add_intermediate(p, (char)b);
+            esc_transition(p, ESC_PS_DCS_INTERMEDIATE);
+        } else if (b == 0x07) {
+            esc_transition(p, ESC_PS_GROUND);
+        } else if (p->osc_saw_esc && b == 0x5C) {
+            esc_transition(p, ESC_PS_GROUND);
+        } else if (b == 0x1B) {
+            p->osc_saw_esc = true;
+        }
+        break;
+
     case ESC_PS_DCS_INTERMEDIATE:
+        if (b >= 0x40 && b <= 0x7E) {
+            p->dcs_final = b;
+            p->osc_len = 0;
+            p->osc_saw_esc = false;
+            esc_transition(p, b == 'q' ? ESC_PS_DCS_PASSTHROUGH : ESC_PS_DCS_IGNORE);
+        } else if (b >= 0x20 && b <= 0x2F) {
+            esc_parser_add_intermediate(p, (char)b);
+        } else if (b == 0x07) {
+            esc_transition(p, ESC_PS_GROUND);
+        } else if (p->osc_saw_esc && b == 0x5C) {
+            esc_transition(p, ESC_PS_GROUND);
+        } else if (b == 0x1B) {
+            p->osc_saw_esc = true;
+        }
+        break;
+
     case ESC_PS_DCS_IGNORE:
+        if (b == 0x07)
+            esc_transition(p, ESC_PS_GROUND);
+        else if (p->osc_saw_esc && b == 0x5C)
+            esc_transition(p, ESC_PS_GROUND);
+        else if (b == 0x1B)
+            p->osc_saw_esc = true;
+        else
+            p->osc_saw_esc = false;
+        break;
+
     case ESC_PS_DCS_PASSTHROUGH:
     case ESC_PS_SOS_PM_APC:
-        /* We don't act on DCS/SOS/PM/APC sequences yet — just consume
-         * until ESC (which abandons), letting the ground-state ESC handler
-         * pick up the next sequence. */
-        if (b == 0x1B) {
-            esc_parser_clear_pi(p);
-            esc_transition(p, ESC_PS_ESCAPE);
+        if (b == 0x07) {
+            esc_string_terminate(p);
+        } else if (p->osc_saw_esc) {
+            if (b == 0x5C)
+                esc_string_terminate(p);
+            else
+                esc_transition(p, ESC_PS_GROUND);
+        } else if (b == 0x1B) {
+            p->osc_saw_esc = true;
+        } else {
+            esc_parser_str_push(p, b);
         }
         break;
 
@@ -1182,8 +1327,10 @@ esc_parser *esc_parser_create(struct esc_terminal *owner) {
 }
 
 void esc_parser_destroy(esc_parser *p) {
-    if (p)
-        esc_memory_free(p->owner->memory, p);
+    if (!p)
+        return;
+    free(p->osc_buf);
+    esc_memory_free(p->owner->memory, p);
 }
 
 void esc_parser_reset(esc_parser *p) {
@@ -1193,6 +1340,8 @@ void esc_parser_reset(esc_parser *p) {
     esc_parser_clear_pi(p);
     p->osc_len = 0;
     p->osc_saw_esc = false;
+    p->string_intro = 0;
+    p->dcs_final = 0;
     p->utf8_cp = 0;
     p->utf8_remaining = 0;
     p->has_cluster = false;

@@ -67,6 +67,8 @@ typedef struct {
     int32_t cursor_col;
     bool cursor_visible;
     float time_seconds; /* for shader iTime */
+    const esc_image_span *images;
+    size_t image_count;
 } esc_cell_batch;
 
 typedef struct esc_renderer_vtbl {

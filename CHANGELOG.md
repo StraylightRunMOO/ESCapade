@@ -14,6 +14,7 @@
 - `examples/gl_terminal.c` (Linux EGL) shows default fonts, fallback faces, coverage AA on/off, and a Shadertoy-style `mainImage`. The browser demo wires `shader_loader.ts` and bundled identity/tint/CRT shaders; `prefers-reduced-motion` freezes `iTime`.
 - Browser showcase: live-paced TypeScript demo reel (same scenes as `examples/demo_reel.c`), CRT phosphor default, Pointer Events, hidden IME textarea for software keyboards, and UIScrollView-style inertial scrollback. Coarse pointers get a Type button; `visualViewport` keeps the canvas above the OS keyboard. Page pinch-zoom stays enabled.
 - Generated `ts/dist/` artifacts are no longer tracked.
+- Optional inline images: Kitty graphics protocol (direct RGB/RGBA/PNG, put, delete, query), iTerm2 OSC 1337 `File=inline=1`, and sixel DCS. `esc_terminal_image_count` / `esc_terminal_image_at` expose placements; GL and WebGL draw them. File-based Kitty transmit is rejected. PNG and `o=z` need zlib. See `docs/vt.md` and `examples/graphics_demo.c`.
 
 ## 1.0.0-rc3
 

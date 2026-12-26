@@ -65,6 +65,16 @@ Attributes: bold, dim, italic, underline (single/double/curly), blink, reverse, 
 | 52 | Clipboard set event (queries ignored) |
 | 104, 110, 111, 112 | Palette / default color reset |
 
+## Inline images
+
+Direct payloads only. File paths, shared memory, and temp-file Kitty transmit (`t=f` / `t=s` / `t=t`) are rejected. Placements live in live-screen cell coordinates, shift up when the screen scrolls, and are dropped by RIS / `esc_terminal_reset`. Query them with `esc_terminal_image_count` / `esc_terminal_image_at`. The GL and WebGL backends draw the overlays after the glyph pass.
+
+| Sequence | Behavior |
+| --- | --- |
+| APC `ESC _ G … ST` | Kitty graphics. Direct `t=d` RGB (`f=24`), RGBA (`f=32`), and PNG (`f=100` when zlib is linked). Actions `t` / `T` / `p` / `d` / `q`. Chunked `m=1`. Compression `o=z` when zlib is linked. Quiet `q`. Cursor hold `C=1`. |
+| OSC `1337 ; File=inline=1 … : <b64>` | iTerm2 inline file. PNG only (zlib). `width` / `height` are cell spans. Non-inline File= is ignored so the host disk is never written. |
+| DCS `q` sixel | Sixel raster. RGB palette (`# Pc ; 2 ; r ; g ; b` in 0–100), repeats (`!`), CR (`$`), LF (`-`). P2=1 keeps zero bits transparent. |
+
 ## Explicitly out of v1
 
-SU/SD, DA, REP, paragraph bidi, color emoji, PTY/local shells, SSH, browser TELNET bridging, Windows GUI, macOS kqueue suspenders.
+SU/SD, DA, REP, paragraph bidi, color emoji, PTY/local shells, SSH, browser TELNET bridging, Windows GUI, macOS kqueue suspenders, Kitty animation frames, Unicode image placeholders, sixel HLS palette (`Pu=1`).

@@ -8,7 +8,7 @@ This does **not** claim 1.0.0, remote CI, or macOS sign-off.
 | Clang Release, `ESC_WARNINGS_AS_ERRORS=ON` | 209 C behavior tests, C++17 facade, native GL smoke |
 | Headless ASan/UBSan (fonts/GL off, leaks on) | 188 C tests and facade, including Telnet loopback |
 | Installed package | Separate C and C++17 consumers; relocatable `escapade.pc` / `escapade-telnet.pc` |
-| Examples | `simple_terminal`, `cpp_terminal`, `demo_reel` (turbo) run; `telnet_client` links; `gl_terminal` (Linux EGL) when GL+fonts are on; browser showcase CRT + live reel + IME/inertia (Playwright) |
+| Examples | `simple_terminal`, `cpp_terminal`, `demo_reel` (turbo) run; `telnet_client` links; `gl_terminal` (Linux EGL) when GL+fonts are on; `graphics_demo` Kitty/sixel placements; browser showcase CRT + live reel + IME/inertia (Playwright) |
 | Workload bench (this host, Release) | ASCII 29.55 MiB/s, ANSI 12.92 MiB/s, Unicode 6.08 MiB/s, scrolling 2.70 MiB/s |
 
 Parser coverage added for ED 2 vs ED 3, DSR 5/6, VPA origin mode, CHA/CNL/CPL/ECH/ICH/EL 1. Optional `ESCapade::telnet` loopback covers DATA feed, send, and TTYPE IS. GCC Release, suspenders demo, WASM/TypeScript, Chromium, GLFW GUI, libFuzzer, and macOS were not re-run for rc4.

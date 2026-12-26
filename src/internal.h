@@ -240,6 +240,11 @@ struct esc_terminal {
     /* Wall-clock seconds since terminal creation, advanced by the host
      * via esc_terminal_set_time(). Forwarded to the renderer for iTime. */
     float time_seconds;
+
+    /* Kitty / iTerm2 / sixel overlay store. */
+    struct esc_graphics *gfx;
+    esc_image_span *render_images;
+    size_t render_images_cap;
 };
 
 /* Clamp helper used by parser/selmgr/terminal. */

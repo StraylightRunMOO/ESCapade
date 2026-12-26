@@ -174,6 +174,13 @@ class Terminal {
         return out;
     }
 
+    [[nodiscard]] size_t image_count() const noexcept {
+        return ::esc_terminal_image_count(handle_.get());
+    }
+    bool image_at(size_t index, ::esc_image_span *out) const noexcept {
+        return ::esc_terminal_image_at(handle_.get(), index, out);
+    }
+
     bool set_custom_shader(std::string_view glsl) {
         std::string z(glsl);
         return ::esc_terminal_set_custom_shader(handle_.get(), z.c_str());

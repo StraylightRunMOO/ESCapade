@@ -36,6 +36,7 @@ int main() {
     assert(constructed.selection_text() == "Hello");
     assert(constructed.text().find("Hello") != std::string::npos);
     assert(constructed.line_text(0) == "Hello");
+    assert(constructed.image_count() == 0);
     constructed.selection_clear();
     constructed.scroll_reset();
     assert(std::strcmp(escapade::Terminal::version(), "1.0.0-rc4") == 0);

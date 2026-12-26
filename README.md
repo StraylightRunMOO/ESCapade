@@ -56,6 +56,10 @@ cmake --build build-demo -j4
 
 Drag to select; Ctrl+Shift+C copies and Ctrl+Shift+V pastes. Ctrl+Shift+T copies
 the viewport UTF-8 (`esc_terminal_text`) because GLFW/ImGui have no AT tree.
+Inline images: Kitty APC (`ESC _ G`), iTerm2 OSC 1337 `File=inline=1`, and sixel
+DCS. Direct payloads only; file-based Kitty transmit is rejected. PNG needs zlib.
+`examples/graphics_demo` prints placed overlays; `--emit` writes the sequences.
+
 The Shader window accepts Shadertoy-style `mainImage` source and can restore
 the default pass. The Screen text window shows the same dump.
 Framebuffer scale controls physical font size. The pinned suspenders scheduler
@@ -92,6 +96,8 @@ for those symbols; the ImGui demo does not use that target. On Linux with the
 GL renderer, `examples/gl_terminal.c` is an EGL pbuffer sample: bundled fonts
 plus fallback faces, coverage AA on/off, a `mainImage` tint, and the same
 UTF-8 dump. Identity, tint and CRT phosphor GLSL live in `examples/shaders/`.
+`examples/graphics_demo.c` feeds Kitty RGB and sixel into a headless terminal
+and prints the placements (`--emit` writes the same sequences).
 
 Attach a renderer configured for a current GL context to display the buffer.
 The caller owns the renderer and detaches it before destruction. Font rendering

@@ -71,6 +71,7 @@ if(ESC_BUILD_TELNET AND (EMSCRIPTEN OR WIN32))
 endif()
 
 set(ESC_TELNET_HAVE_ZLIB 0)
+set(ESC_CORE_HAVE_ZLIB 0)
 
 # ---- Dependencies ---------------------------------------------------------
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/FetchDependencies.cmake)
@@ -128,6 +129,9 @@ if(ESC_BUILD_FONTS)
 endif()
 if(ESC_BUILD_GL_RENDERER AND NOT EMSCRIPTEN)
     set(ESC_PC_LIBS "${ESC_PC_LIBS} -lGL")
+endif()
+if(ESC_CORE_HAVE_ZLIB)
+    set(ESC_PC_LIBS "${ESC_PC_LIBS} -lz")
 endif()
 configure_file(
     "${CMAKE_CURRENT_SOURCE_DIR}/cmake/escapade.pc.in"

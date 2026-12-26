@@ -352,6 +352,16 @@ typedef struct {
 
     GLuint vao_post; /* empty VAO; verts hardcoded */
 
+    GLuint prog_image;
+    GLuint vao_image;
+    GLuint vbo_image;
+    struct {
+        uint32_t image_id;
+        uint32_t generation;
+        GLuint tex;
+        int w, h;
+    } image_tex[64];
+
     /* Builtin glyph atlas (R8). One row of (1 + 95) cells: column 0 holds
      * the fallback glyph (hollow box), columns 1..95 hold ASCII 32..126. */
     void *bg_scratch;
@@ -693,11 +703,32 @@ static bool gl_init(void *self, const esc_renderer_opts *opts) {
     g->prog_post = esc_gl_build_program(g, esc_shader_post_v, esc_shader_post_f, false);
     if (!g->prog_post)
         return false;
+    g->prog_image = esc_gl_build_program(g, esc_shader_image_v, esc_shader_image_f, true);
+    if (!g->prog_image)
+        return false;
 
     /* Geometry. */
     esc_gl_init_cell_bg_geom(g);
     esc_gl_init_cell_text_geom(g);
     g->gl.GenVertexArrays(1, &g->vao_post);
+    g->gl.GenVertexArrays(1, &g->vao_image);
+    g->gl.GenBuffers(1, &g->vbo_image);
+    g->gl.BindVertexArray(g->vao_image);
+    g->gl.BindBuffer(GL_ARRAY_BUFFER, g->vbo_image);
+    g->gl.EnableVertexAttribArray(0);
+    g->gl.VertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 16, (const void *)0);
+    g->gl.VertexAttribDivisor(0, 1);
+    g->gl.EnableVertexAttribArray(1);
+    g->gl.VertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 16, (const void *)8);
+    g->gl.VertexAttribDivisor(1, 1);
+    g->gl.BindVertexArray(0);
+    g->gl.UseProgram(g->prog_image);
+    {
+        GLint loc_tex = g->gl.GetUniformLocation(g->prog_image, "u_tex");
+        if (loc_tex >= 0)
+            g->gl.Uniform1i(loc_tex, 0);
+    }
+    g->gl.UseProgram(0);
 
     /* Builtin glyph atlas. */
     bool text_ok = esc_gl_init_text_atlas(g);
@@ -749,6 +780,16 @@ static void gl_shutdown(void *self) {
         g->gl.DeleteProgram(g->prog_cell_text);
     if (g->prog_post)
         g->gl.DeleteProgram(g->prog_post);
+    if (g->prog_image)
+        g->gl.DeleteProgram(g->prog_image);
+    for (int i = 0; i < 64; ++i) {
+        if (g->image_tex[i].tex)
+            g->gl.DeleteTextures(1, &g->image_tex[i].tex);
+    }
+    if (g->vbo_image)
+        g->gl.DeleteBuffers(1, &g->vbo_image);
+    if (g->vao_image)
+        g->gl.DeleteVertexArrays(1, &g->vao_image);
     if (g->vbo_cell_bg)
         g->gl.DeleteBuffers(1, &g->vbo_cell_bg);
     if (g->vao_cell_bg)
@@ -797,9 +838,78 @@ static void gl_begin_frame(void *self) {
     g->gl.BlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
 }
 
+static GLuint esc_gl_image_texture(esc_renderer_gl *g, const esc_image_span *span) {
+    int free_slot = -1;
+    for (int i = 0; i < 64; ++i) {
+        if (g->image_tex[i].tex && g->image_tex[i].image_id == span->image_id) {
+            if (g->image_tex[i].generation == span->generation)
+                return g->image_tex[i].tex;
+            g->gl.BindTexture(GL_TEXTURE_2D, g->image_tex[i].tex);
+            g->gl.PixelStorei(GL_UNPACK_ALIGNMENT, 4);
+            g->gl.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, span->img_w, span->img_h, 0, GL_RGBA,
+                             GL_UNSIGNED_BYTE, span->rgba);
+            g->image_tex[i].generation = span->generation;
+            g->image_tex[i].w = span->img_w;
+            g->image_tex[i].h = span->img_h;
+            return g->image_tex[i].tex;
+        }
+        if (free_slot < 0 && g->image_tex[i].tex == 0)
+            free_slot = i;
+    }
+    if (free_slot < 0)
+        free_slot = 0;
+    if (g->image_tex[free_slot].tex)
+        g->gl.DeleteTextures(1, &g->image_tex[free_slot].tex);
+    GLuint tex = 0;
+    g->gl.GenTextures(1, &tex);
+    g->gl.BindTexture(GL_TEXTURE_2D, tex);
+    g->gl.PixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    g->gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    g->gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    g->gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    g->gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    g->gl.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, span->img_w, span->img_h, 0, GL_RGBA,
+                     GL_UNSIGNED_BYTE, span->rgba);
+    g->image_tex[free_slot].tex = tex;
+    g->image_tex[free_slot].image_id = span->image_id;
+    g->image_tex[free_slot].generation = span->generation;
+    g->image_tex[free_slot].w = span->img_w;
+    g->image_tex[free_slot].h = span->img_h;
+    return tex;
+}
+
+static void esc_gl_draw_images(esc_renderer_gl *g, const esc_cell_batch *batch) {
+    if (!batch->images || batch->image_count == 0 || !g->prog_image)
+        return;
+    float cw = g->opts.cell_width_px > 0 ? g->opts.cell_width_px : 8.0f;
+    float ch = g->opts.cell_height_px > 0 ? g->opts.cell_height_px : 16.0f;
+    g->gl.UseProgram(g->prog_image);
+    g->gl.BindVertexArray(g->vao_image);
+    g->gl.ActiveTexture(GL_TEXTURE0);
+    for (size_t i = 0; i < batch->image_count; ++i) {
+        const esc_image_span *s = &batch->images[i];
+        if (!s->rgba || s->img_w <= 0 || s->img_h <= 0)
+            continue;
+        GLuint tex = esc_gl_image_texture(g, s);
+        if (!tex)
+            continue;
+        float inst[4] = {(float)s->col * cw + (float)s->pixel_x,
+                         (float)s->row * ch + (float)s->pixel_y, (float)s->cols * cw,
+                         (float)s->rows * ch};
+        g->gl.BindTexture(GL_TEXTURE_2D, tex);
+        g->gl.BindBuffer(GL_ARRAY_BUFFER, g->vbo_image);
+        g->gl.BufferData(GL_ARRAY_BUFFER, sizeof inst, inst, GL_DYNAMIC_DRAW);
+        g->gl.DrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, 1);
+    }
+    g->gl.BindVertexArray(0);
+    g->gl.UseProgram(0);
+}
+
 static void gl_draw_cells(void *self, const esc_cell_batch *batch) {
     esc_renderer_gl *g = (esc_renderer_gl *)self;
-    if (!g->in_frame || !batch || batch->cell_count == 0)
+    if (!g->in_frame || !batch)
+        return;
+    if (batch->cell_count == 0 && batch->image_count == 0)
         return;
     g->time_seconds = batch->time_seconds;
     if (batch->fonts)
@@ -825,6 +935,10 @@ static void gl_draw_cells(void *self, const esc_cell_batch *batch) {
     g->gl.BufferSubData(GL_UNIFORM_BUFFER, 0, sizeof(globals), &globals);
 
     /* Pack BG instances. */
+    if (batch->cell_count == 0) {
+        esc_gl_draw_images(g, batch);
+        return;
+    }
     if (batch->cell_count > g->bg_capacity) {
         void *memory = realloc(g->bg_scratch, batch->cell_count * sizeof(esc_gl_bg_inst));
         if (!memory)
@@ -885,6 +999,7 @@ static void gl_draw_cells(void *self, const esc_cell_batch *batch) {
         g->gl.BindVertexArray(0);
         g->gl.UseProgram(0);
     }
+    esc_gl_draw_images(g, batch);
 }
 
 static void gl_end_frame(void *self) {

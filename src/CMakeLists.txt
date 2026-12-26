@@ -13,6 +13,8 @@ set(ESC_SHADER_FILES
     ${ESC_SHADER_DIR}/cursor.f.glsl
     ${ESC_SHADER_DIR}/post.v.glsl
     ${ESC_SHADER_DIR}/post.f.glsl
+    ${ESC_SHADER_DIR}/image.v.glsl
+    ${ESC_SHADER_DIR}/image.f.glsl
     ${ESC_SHADER_DIR}/shadertoy_prefix.glsl
 )
 set(ESC_SHADERS_EMBED_H ${CMAKE_CURRENT_BINARY_DIR}/shaders_embed.h)
@@ -30,6 +32,7 @@ set(ESC_CORE_SOURCES
     parser.c
     selection.c
     terminal.c
+    graphics.c
     renderer_null.c
 )
 
@@ -141,6 +144,13 @@ if(ESC_BUILD_FONTS)
     install(FILES $<TARGET_FILE:freetype> $<TARGET_FILE:harfbuzz> DESTINATION lib)
 elseif(ESC_BUILD_GL_RENDERER OR EMSCRIPTEN)
     message(FATAL_ERROR "GPU renderers require ESC_BUILD_FONTS=ON; disable GL for a headless build")
+endif()
+
+find_package(ZLIB)
+if(ZLIB_FOUND)
+    target_link_libraries(escapade_core PRIVATE ZLIB::ZLIB)
+    target_compile_definitions(escapade_core PRIVATE ESC_HAVE_ZLIB=1)
+    set(ESC_CORE_HAVE_ZLIB 1 PARENT_SCOPE)
 endif()
 
 if(ESC_PROFILE)

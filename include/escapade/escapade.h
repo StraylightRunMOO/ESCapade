@@ -261,6 +261,29 @@ ESC_API void esc_terminal_set_color(esc_terminal *t, int role, uint32_t rgba);
 ESC_API uint32_t esc_terminal_get_color(const esc_terminal *t, int role);
 ESC_API void esc_terminal_reset_color(esc_terminal *t, int role);
 
+/* ---- Inline images (Kitty APC, iTerm2 OSC 1337, sixel) ---------------- */
+
+/* A placed image overlay in live-screen cell coordinates. `rgba` is
+ * tightly packed 8-bit RGBA, `img_w * img_h` pixels, owned by the
+ * terminal until the image is deleted or the terminal is destroyed.
+ * `row`/`col` are the top-left cell; they shift up when the screen
+ * scrolls. File-based Kitty transmit is rejected. */
+typedef struct {
+    uint32_t image_id;
+    uint32_t placement_id;
+    uint32_t generation;
+    int32_t row, col, cols, rows;
+    int32_t z_index;
+    int32_t pixel_x, pixel_y;
+    int32_t img_w, img_h;
+    const uint8_t *rgba;
+} esc_image_span;
+
+ESC_STATIC_ASSERT(offsetof(esc_image_span, image_id) == 0, "image span prefix drift");
+
+ESC_API size_t esc_terminal_image_count(const esc_terminal *t);
+ESC_API bool esc_terminal_image_at(const esc_terminal *t, size_t index, esc_image_span *out);
+
 /* ---- OSC 8 hyperlink hit-test ----------------------------------------- */
 
 /* Returns the URI string at the given viewport cell (respects scrollback

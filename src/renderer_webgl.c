@@ -85,6 +85,16 @@ typedef struct {
     GLuint vao_post;
     GLuint ubo_globals;
 
+    GLuint prog_image;
+    GLuint vao_image;
+    GLuint vbo_image;
+    struct {
+        uint32_t image_id;
+        uint32_t generation;
+        GLuint tex;
+        int w, h;
+    } image_tex[64];
+
     GLuint fbo_scene;
     GLuint tex_scene;
     int32_t tex_scene_w, tex_scene_h;
@@ -409,10 +419,31 @@ static bool webgl_init(void *self, const esc_renderer_opts *opts) {
     g->prog_post = esc_webgl_build_program(g, esc_shader_post_v, esc_shader_post_f, false);
     if (!g->prog_post)
         return false;
+    g->prog_image = esc_webgl_build_program(g, esc_shader_image_v, esc_shader_image_f, true);
+    if (!g->prog_image)
+        return false;
 
     esc_webgl_init_cell_bg_geom(g);
     esc_webgl_init_cell_text_geom(g);
     glGenVertexArrays(1, &g->vao_post);
+    glGenVertexArrays(1, &g->vao_image);
+    glGenBuffers(1, &g->vbo_image);
+    glBindVertexArray(g->vao_image);
+    glBindBuffer(GL_ARRAY_BUFFER, g->vbo_image);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 16, (const void *)0);
+    glVertexAttribDivisor(0, 1);
+    glEnableVertexAttribArray(1);
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 16, (const void *)8);
+    glVertexAttribDivisor(1, 1);
+    glBindVertexArray(0);
+    glUseProgram(g->prog_image);
+    {
+        GLint loc_tex = glGetUniformLocation(g->prog_image, "u_tex");
+        if (loc_tex >= 0)
+            glUniform1i(loc_tex, 0);
+    }
+    glUseProgram(0);
 
     glGenBuffers(1, &g->ubo_globals);
     glBindBuffer(GL_UNIFORM_BUFFER, g->ubo_globals);
@@ -458,6 +489,16 @@ static void webgl_shutdown(void *self) {
         glDeleteProgram(g->prog_cell_text);
     if (g->prog_post)
         glDeleteProgram(g->prog_post);
+    if (g->prog_image)
+        glDeleteProgram(g->prog_image);
+    for (int i = 0; i < 64; ++i) {
+        if (g->image_tex[i].tex)
+            glDeleteTextures(1, &g->image_tex[i].tex);
+    }
+    if (g->vbo_image)
+        glDeleteBuffers(1, &g->vbo_image);
+    if (g->vao_image)
+        glDeleteVertexArrays(1, &g->vao_image);
     if (g->vbo_cell_bg)
         glDeleteBuffers(1, &g->vbo_cell_bg);
     if (g->vao_cell_bg)
@@ -502,9 +543,78 @@ static void webgl_begin_frame(void *self) {
     glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
 }
 
+static GLuint esc_webgl_image_texture(esc_renderer_webgl *g, const esc_image_span *span) {
+    int free_slot = -1;
+    for (int i = 0; i < 64; ++i) {
+        if (g->image_tex[i].tex && g->image_tex[i].image_id == span->image_id) {
+            if (g->image_tex[i].generation == span->generation)
+                return g->image_tex[i].tex;
+            glBindTexture(GL_TEXTURE_2D, g->image_tex[i].tex);
+            glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, span->img_w, span->img_h, 0, GL_RGBA,
+                         GL_UNSIGNED_BYTE, span->rgba);
+            g->image_tex[i].generation = span->generation;
+            g->image_tex[i].w = span->img_w;
+            g->image_tex[i].h = span->img_h;
+            return g->image_tex[i].tex;
+        }
+        if (free_slot < 0 && g->image_tex[i].tex == 0)
+            free_slot = i;
+    }
+    if (free_slot < 0)
+        free_slot = 0;
+    if (g->image_tex[free_slot].tex)
+        glDeleteTextures(1, &g->image_tex[free_slot].tex);
+    GLuint tex = 0;
+    glGenTextures(1, &tex);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, span->img_w, span->img_h, 0, GL_RGBA,
+                 GL_UNSIGNED_BYTE, span->rgba);
+    g->image_tex[free_slot].tex = tex;
+    g->image_tex[free_slot].image_id = span->image_id;
+    g->image_tex[free_slot].generation = span->generation;
+    g->image_tex[free_slot].w = span->img_w;
+    g->image_tex[free_slot].h = span->img_h;
+    return tex;
+}
+
+static void esc_webgl_draw_images(esc_renderer_webgl *g, const esc_cell_batch *batch) {
+    if (!batch->images || batch->image_count == 0 || !g->prog_image)
+        return;
+    float cw = g->opts.cell_width_px > 0 ? g->opts.cell_width_px : 8.0f;
+    float ch = g->opts.cell_height_px > 0 ? g->opts.cell_height_px : 16.0f;
+    glUseProgram(g->prog_image);
+    glBindVertexArray(g->vao_image);
+    glActiveTexture(GL_TEXTURE0);
+    for (size_t i = 0; i < batch->image_count; ++i) {
+        const esc_image_span *s = &batch->images[i];
+        if (!s->rgba || s->img_w <= 0 || s->img_h <= 0)
+            continue;
+        GLuint tex = esc_webgl_image_texture(g, s);
+        if (!tex)
+            continue;
+        float inst[4] = {(float)s->col * cw + (float)s->pixel_x,
+                         (float)s->row * ch + (float)s->pixel_y, (float)s->cols * cw,
+                         (float)s->rows * ch};
+        glBindTexture(GL_TEXTURE_2D, tex);
+        glBindBuffer(GL_ARRAY_BUFFER, g->vbo_image);
+        glBufferData(GL_ARRAY_BUFFER, sizeof inst, inst, GL_DYNAMIC_DRAW);
+        glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, 1);
+    }
+    glBindVertexArray(0);
+    glUseProgram(0);
+}
+
 static void webgl_draw_cells(void *self, const esc_cell_batch *batch) {
     esc_renderer_webgl *g = (esc_renderer_webgl *)self;
-    if (!g->in_frame || !batch || batch->cell_count == 0)
+    if (!g->in_frame || !batch)
+        return;
+    if (batch->cell_count == 0 && batch->image_count == 0)
         return;
     g->time_seconds = batch->time_seconds;
     if (batch->fonts)
@@ -526,6 +636,10 @@ static void webgl_draw_cells(void *self, const esc_cell_batch *batch) {
     glBindBuffer(GL_UNIFORM_BUFFER, g->ubo_globals);
     glBufferSubData(GL_UNIFORM_BUFFER, 0, sizeof(globals), &globals);
 
+    if (batch->cell_count == 0) {
+        esc_webgl_draw_images(g, batch);
+        return;
+    }
     if (batch->cell_count > g->bg_capacity) {
         void *memory = realloc(g->bg_scratch, batch->cell_count * sizeof(esc_webgl_bg_inst));
         if (!memory)
@@ -586,6 +700,7 @@ static void webgl_draw_cells(void *self, const esc_cell_batch *batch) {
         glBindVertexArray(0);
         glUseProgram(0);
     }
+    esc_webgl_draw_images(g, batch);
 }
 
 static void webgl_end_frame(void *self) {

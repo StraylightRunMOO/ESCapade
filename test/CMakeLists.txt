@@ -13,6 +13,7 @@ set(ESC_TEST_SOURCES
     test_selection.c
     test_terminal.c
     test_renderer.c
+    test_graphics.c
 )
 
 add_executable(escapade_tests ${ESC_TEST_SOURCES})
@@ -30,6 +31,9 @@ target_include_directories(escapade_tests
 )
 
 target_link_libraries(escapade_tests PRIVATE escapade)
+if(ESC_CORE_HAVE_ZLIB)
+    target_compile_definitions(escapade_tests PRIVATE ESC_HAVE_ZLIB=1)
+endif()
 
 if(ESC_BUILD_GL_RENDERER)
     target_compile_definitions(escapade_tests PRIVATE ESC_HAVE_GL=1)

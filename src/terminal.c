@@ -7,6 +7,7 @@
 #define ESC_BUILDING 1
 
 #include "internal.h"
+#include "graphics.h"
 #ifdef ESC_HAVE_FONTS
 #include "escapade/escapade_font.h"
 #endif
@@ -149,6 +150,7 @@ esc_terminal *esc_terminal_create(const esc_options *opts) {
         free(t);
         return NULL;
     }
+    esc_graphics_init(t);
     return t;
 }
 
@@ -158,6 +160,7 @@ void esc_terminal_destroy(esc_terminal *t) {
 #ifdef ESC_HAVE_FONTS
     esc_font_set_destroy(t->fonts);
 #endif
+    esc_graphics_free(t);
     esc_selmgr_destroy(t->selmgr);
     esc_parser_destroy(t->parser);
     esc_buffer_destroy(t->buf);
@@ -166,6 +169,7 @@ void esc_terminal_destroy(esc_terminal *t) {
         esc_memory_free(t->memory, t->uri_table.uris[i]);
     esc_memory_destroy(t->memory);
     free(t->render_scratch);
+    free(t->render_images);
     free(t);
 }
 
@@ -253,6 +257,7 @@ void esc_terminal_reset(esc_terminal *t) {
     t->auto_wrap = true;
     t->origin_mode = false;
     t->default_attrs = esc_default_attrs_from_opts(&t->opts);
+    esc_graphics_reset(t);
 }
 
 /* Flatten the active screen into t->render_scratch in row-major order.
@@ -332,6 +337,20 @@ void esc_terminal_render(esc_terminal *t) {
 
     if (v->draw_cells) {
         size_t n = esc_terminal_flatten_active(t);
+        size_t image_n = esc_graphics_count(t);
+        if (image_n > t->render_images_cap) {
+            esc_image_span *ni =
+                (esc_image_span *)realloc(t->render_images, image_n * sizeof(esc_image_span));
+            if (ni) {
+                t->render_images = ni;
+                t->render_images_cap = image_n;
+            } else {
+                image_n = t->render_images_cap;
+            }
+        }
+        size_t filled = 0;
+        if (t->render_images && image_n)
+            esc_graphics_fill_spans(t, t->render_images, image_n, &filled);
         esc_cell_batch batch = {
             .fonts = t->fonts,
             .cells = t->render_scratch,
@@ -343,6 +362,8 @@ void esc_terminal_render(esc_terminal *t) {
             .cursor_visible =
                 t->cursor_visible && t->cursor.visible && !esc_buffer_scroll_offset(t->buf),
             .time_seconds = t->time_seconds,
+            .images = filled ? t->render_images : NULL,
+            .image_count = filled,
         };
         v->draw_cells(t->renderer->self, &batch);
     }

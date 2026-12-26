@@ -40,6 +40,19 @@ target_compile_options(demo_reel PRIVATE
 )
 install(TARGETS demo_reel RUNTIME DESTINATION bin)
 
+add_executable(graphics_demo graphics_demo.c)
+target_link_libraries(graphics_demo PRIVATE escapade)
+set_target_properties(graphics_demo PROPERTIES
+    C_STANDARD          11
+    C_STANDARD_REQUIRED ON
+    C_EXTENSIONS        OFF
+)
+target_compile_options(graphics_demo PRIVATE
+    $<$<C_COMPILER_ID:GNU,Clang,AppleClang>:-Wall -Wextra -Wpedantic>
+    $<$<C_COMPILER_ID:MSVC>:/W4>
+)
+install(TARGETS graphics_demo RUNTIME DESTINATION bin)
+
 if(ESC_BUILD_TELNET)
     add_executable(telnet_client telnet_client.c)
     target_link_libraries(telnet_client PRIVATE ESCapade::telnet)
