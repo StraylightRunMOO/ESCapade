@@ -1,72 +1,26 @@
-# ESCapade 1.0.0-rc4
+<p align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/images/logo.png">
+  <source media="(prefers-color-scheme: light)" srcset=".github/images/logo.png">
+  <img src=".github/images/logo.png" width="380" alt="ESCapade">
+</picture>
+</p>
 
-A C11 terminal core with OpenGL 3.3 and WebGL2 renderers, a C++17 RAII facade,
-TypeScript bindings, and a GLFW/Dear ImGui TELNET demo.
+# ESCapade
 
-The renderer embeds ObelMono 1.002 Regular, Bold, Italic and BoldItalic.
-FreeType supplies grayscale antialiasing; HarfBuzz shapes script runs inside
-terminal columns. Optional fallback fonts are copied into an explicit ordered
-font set. Missing coverage produces a visible replacement glyph. The core's
-UTF-8 decoding, grapheme segmentation and column widths use pinned utf8proc
-Unicode data. Discretionary ligatures are disabled.
+A C11 GPU terminal for people who already have a window, a socket, and a strong opinion about who owns the glyph atlas. We parse the stream, keep the cells, and draw them on OpenGL 3.3 or WebGL2. You keep the event loop. If you wanted a PTY, an SSH client, or a reason to feel good about shipping another Electron terminal, this is not it.
 
-Both demos enable grayscale coverage AA from the R8 glyph atlas, with linear
-texture filtering and premultiplied blending. There is no LCD/subpixel AA or
-multisample scene buffer. `esc_renderer_opts.antialias = false` thresholds glyph
-coverage for aliased text; it does not change post-process filtering. Native and
-browser demos enable linear blending with stroke-weight correction. The sRGB
-scene attachment preserves dark-color precision while its samples remain linear.
-Custom shaders sample that scene through `iChannel0` and return the same working
-space; the final pass converts linear RGB to sRGB exactly once. When linear
-blending is disabled, scene samples and shader output are already sRGB. Identity
-shaders preserve the rendered pixels, including AA, across resize and DPI changes.
-`iResolution` contains framebuffer width, height and pixel aspect (1);
-`iTime` comes from `esc_terminal_set_time` (the demos advance it each frame).
+**1.0.0-rc4.** The C core is the record. The C++17 facade, the WASM/TypeScript wrapper, and the ImGui demo sit on top of it. They do not get a private copy of the parser.
 
-## Build and test
+<p align="center">
+  <img src=".github/images/plasma.gif" alt="Original MIT demo reel plasma through the CRT phosphor pass" width="720">
+</p>
 
-Requires CMake 3.16+, Python 3, C11 and C++17 compilers. Dependencies are pinned
-and fetched by CMake. Native GPU builds require OpenGL development libraries.
+<p align="center"><em>Original MIT demo reel, CRT phosphor pass. We generate the stream at runtime so nobody has to launder a copyrighted VT movie into an examples folder.</em></p>
 
-```sh
-cmake -S . -B build -DESC_BUILD_TESTS=ON -DCMAKE_BUILD_TYPE=Release
-cmake --build build -j4
-ctest --test-dir build --output-on-failure
-```
+## Quickstart
 
-Use a fresh build directory after moving a checkout. The delivered checkout has
-verified `build-final` and `build-wasm-release` configurations.
-
-For a headless build without FreeType, HarfBuzz or OpenGL:
-
-```sh
-cmake -S . -B build-headless -DESC_BUILD_GL_RENDERER=OFF -DESC_BUILD_FONTS=OFF
-cmake --build build-headless -j4
-```
-
-For the native demo, enable `ESC_BUILD_IMGUI_DEMO`. Linux defaults to the
-suspenders/io_uring backend and requires liburing >=2.0. Set
-`ESC_USE_SUSPENDERS=OFF` for the blocking-socket worker backend, including macOS.
-
-```sh
-cmake -S . -B build-demo -DESC_BUILD_IMGUI_DEMO=ON -DESC_USE_SUSPENDERS=OFF
-cmake --build build-demo -j4
-./build-demo/apps/imgui_demo/escapade_demo --connect tcp://towel.blinkenlights.nl:23
-```
-
-Drag to select; Ctrl+Shift+C copies and Ctrl+Shift+V pastes. Ctrl+Shift+T copies
-the viewport UTF-8 (`esc_terminal_text`) because GLFW/ImGui have no AT tree.
-Inline images: Kitty APC (`ESC _ G`), iTerm2 OSC 1337 `File=inline=1`, and sixel
-DCS. Direct payloads only; file-based Kitty transmit is rejected. PNG needs zlib.
-`examples/graphics_demo` prints placed overlays; `--emit` writes the sequences.
-
-The Shader window accepts Shadertoy-style `mainImage` source and can restore
-the default pass. The Screen text window shows the same dump.
-Framebuffer scale controls physical font size. The pinned suspenders scheduler
-supports one active demo network session per process; the thread backend can
-open multiple sessions. Separate terminal objects remain independent.
-
-## C usage
+The shortest path that does something useful. One terminal, some CSI, and a willingness to attach a renderer later.
 
 ```c
 #include <escapade/escapade.h>
@@ -76,193 +30,218 @@ int main(void) {
     esc_options_default(&options);
     options.cols = 80;
     options.rows = 24;
-    esc_terminal* terminal = esc_terminal_create(&options);
-    if (!terminal) return 1;
-    const uint8_t input[] = "Hello, \033[1mESCapade\033[0m\r\n";
-    esc_terminal_write(terminal, input, sizeof input - 1);
-    esc_terminal_destroy(terminal);
+
+    esc_terminal *term = esc_terminal_create(&options);
+    if (!term)
+        return 1;
+
+    const uint8_t bytes[] = "Hello, \033[1mESCapade\033[0m\r\n";
+    esc_terminal_write(term, bytes, sizeof bytes - 1);
+
+    char *utf8 = esc_terminal_text(term);   /* viewport dump; free it */
+    /* fwrite(utf8, 1, strlen(utf8), stdout); */
+    esc_string_free(utf8);
+
+    esc_terminal_destroy(term);
     return 0;
 }
 ```
 
-`examples/simple_terminal.c` writes a short ANSI tour and prints the viewport
-with `esc_terminal_text`. `examples/cpp_terminal.cpp` uses the C++17 facade.
-`examples/demo_reel.c` generates an original MIT ANSI/UTF-8 sequence (truecolor,
-plasma, CUP cube, Unicode, DECSTBM, cell storm) — the generator is the
-compressed embed; `--record` / `--play` / `--baud` capture or replay a stream.
-With `ESC_BUILD_TELNET=ON` (the native Unix default), `examples/telnet_client.c`
-is a host-pumped POSIX client over Telnetty C 1.2.1. Link `ESCapade::telnet`
-for those symbols; the ImGui demo does not use that target. On Linux with the
-GL renderer, `examples/gl_terminal.c` is an EGL pbuffer sample: bundled fonts
-plus fallback faces, coverage AA on/off, a `mainImage` tint, and the same
-UTF-8 dump. Identity, tint and CRT phosphor GLSL live in `examples/shaders/`.
-`examples/graphics_demo.c` feeds Kitty RGB and sixel into a headless terminal
-and prints the placements (`--emit` writes the same sequences).
+That is the entire happy path. Feed bytes. Read cells. Draw when you are ready. We have not invented a new way to talk to a state machine.
 
-Attach a renderer configured for a current GL context to display the buffer.
-The caller owns the renderer and detaches it before destruction. Font rendering
-is available when `ESC_HAVE_FONTS` is defined:
+Headless dump: `examples/simple_terminal.c`. RAII: `examples/cpp_terminal.cpp`. EGL pbuffer with fonts and a `mainImage`: `examples/gl_terminal.c`.
+
+## What you are looking at
+
+<p align="center">
+  <img src=".github/images/browser.png" alt="WASM showcase playing the demo reel with the CRT phosphor shader" width="720">
+</p>
+
+<p align="center"><em>Same core, WebGL2, Shadertoy-style <code>mainImage</code>. The canvas is <code>aria-hidden</code>; a hidden live region carries <code>esc_terminal_text</code> so a screen reader has something to read.</em></p>
+
+| Layer | Job |
+| --- | --- |
+| C11 core | Parser, grid, selection, image store, renderer vtable |
+| OpenGL 3.3 / WebGL2 | Instanced glyphs, coverage AA, post-process, image blit |
+| C++17 facade | Header-only RAII, `-fno-exceptions -fno-rtti` |
+| TypeScript / WASM | Embind, canvas, pointer / IME / inertial scroll |
+| ImGui demo | GLFW window, Telnetty I/O, live shader edit |
+
+<p align="center">
+  <img src=".github/images/crt.gif" alt="Title card with CRT scanlines" width="49%">
+  <img src=".github/images/cube.gif" alt="Rotating ASCII cube" width="49%">
+</p>
+
+<p align="center">
+  <img src=".github/images/graphics.png" alt="Kitty RGB overlay and sixel color bands" width="720">
+</p>
+
+<p align="center"><em>Title card, CUP cube, Kitty RGB + sixel. Direct payloads only. A sequence that says “please open <code>/etc/passwd</code>” is told no.</em></p>
+
+## Fonts, shaders, pictures
+
+ObelMono 1.002 ships in Regular, Bold, Italic, and BoldItalic. FreeType supplies grayscale coverage; HarfBuzz shapes runs inside terminal columns. Fallback faces are an ordered list you copy bytes into. We do not go rummaging through fontconfig on your behalf. Missing coverage produces a visible replacement glyph, which is rude and correct.
 
 ```c
 #include <escapade/escapade_font.h>
-/* terminal is an existing esc_terminal*. */
-esc_font_set* fonts = esc_font_set_default(14, 2); /* CSS size, device scale */
-if (fonts) {
-    esc_terminal_set_fonts(terminal, fonts); /* retains a reference */
-    esc_font_set_destroy(fonts);
-}
+
+esc_font_set *fonts = esc_font_set_default(14, 2); /* CSS size, device scale */
+esc_terminal_set_fonts(term, fonts);               /* retains a reference */
+esc_font_set_destroy(fonts);
 ```
 
-`esc_font_set_add(fonts, bytes, length, ESC_FONT_REGULAR)` copies a face into the
-ordered fallback list. Matching style faces are tried first, then Regular.
-Use `esc_font_set_metrics` for physical cell width, height and baseline.
-Size or scale changes invalidate shaping and raster caches.
+`esc_font_set_add(fonts, bytes, len, ESC_FONT_REGULAR)` appends a face. Matching style first, then Regular. Size or scale changes drop the caches.
 
-## C++17 usage
+Custom post-process is Shadertoy `mainImage`. `iChannel0` is the terminal. `iTime` is whatever you passed to `esc_terminal_set_time`. Identity, tint, and CRT live in `examples/shaders/`. `prefers-reduced-motion` freezes the clock. `esc_renderer_opts.antialias = false` thresholds glyph coverage; it does not invent MSAA.
+
+Inline images are in the core, the same way OSC 8 is:
+
+| Protocol | Sequence | v1 subset |
+| --- | --- | --- |
+| Kitty | APC `ESC _ G` | Direct RGB / RGBA / PNG, put, delete, query |
+| iTerm2 | OSC 1337 `File=inline=1` | Inline PNG |
+| sixel | DCS `q` | Palette RGB bands |
+
+PNG and `o=z` need zlib. File-based Kitty transmit (`t=f/s/t`) returns `EINVAL`. Placements live in live-screen cell coordinates, shift up on scroll, and fall off the top. `esc_terminal_image_count` / `esc_terminal_image_at` expose them; both GPU backends blit after the cells.
+
+## C++17
 
 ```cpp
 #include <escapade/escapade.hpp>
 
 int main() {
-    escapade::Terminal terminal;
-    if (!terminal.valid()) return 1;
-    terminal.write("Hello\r\n");
+    escapade::Terminal term;
+    if (!term.valid())
+        return 1;
+    term.write("Hello\r\n");
 #ifdef ESC_HAVE_FONTS
     escapade::FontSet fonts(14, 1);
-    terminal.fonts(fonts);
+    term.fonts(fonts);
 #endif
 }
 ```
 
-The facade supports `-fno-exceptions -fno-rtti`. Moves rebind event callbacks to
-the new owner. Check `valid()` after creation.
+Moves rebind the event callbacks to the new owner. Check `valid()` after creation. The facade does not throw, which is the entire point.
 
-## Install and consume
+## TypeScript
+
+```ts
+import { ESCapade } from "./escapade.js";
+
+const term = await ESCapade.create({ canvas });
+term.write("Hello, e\u0301 and 界\r\n");
+term.onData(bytes => term.write(bytes));
+term.observeResize();
+term.start();
+```
+
+The wrapper owns the WebGL context and the rAF loop. `destroy()` is idempotent. `addFont` / `setFontSize` for faces and DPI. Input wiring covers keys, drag select, sanitized paste, one-finger scroll, long-press word select, a hidden IME textarea, and UIScrollView-style flick decay. Browser TELNET is not in this release. The bytes still have to come from somewhere you trust.
+
+## Build
+
+CMake 3.16+, a C11 compiler, a C++17 compiler, Python 3. Native GPU builds want OpenGL development libraries. Dependencies are pinned and fetched. None of this is exotic. If it fails to build, the problem is probably local.
 
 ```sh
-cmake --install build --prefix /tmp/esc-install
-python3 tools/check_install.py /tmp/esc-install
+cmake -S . -B build -DESC_BUILD_TESTS=ON -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j
+ctest --test-dir build --output-on-failure
 ```
 
+```sh
+# GLFW + ImGui demo
+cmake -S . -B build-demo -DESC_BUILD_IMGUI_DEMO=ON
+cmake --build build-demo -j
+./build-demo/apps/imgui_demo/escapade_demo --connect tcp://towel.blinkenlights.nl:23
+```
+
+Linux defaults to suspenders.h + io_uring and wants liburing ≥ 2.0. `-DESC_USE_SUSPENDERS=OFF` is the blocking-socket worker, including on macOS. Drag selects. Ctrl+Shift+C copies, Ctrl+Shift+V pastes, Ctrl+Shift+T copies the viewport UTF-8 because GLFW has no accessibility tree.
+
+```sh
+# WASM + Vite showcase
+npm ci --prefix ts
+emcmake cmake -S . -B build-wasm -DESC_BUILD_WASM=ON -DESC_BUILD_EXAMPLES=OFF
+PATH="$PWD/ts/node_modules/.bin:$PATH" cmake --build build-wasm -j
+npm run dev --prefix ts -- --host 127.0.0.1
+```
+
+Headless, no FreeType, no GL:
+
+```sh
+cmake -S . -B build-headless -DESC_BUILD_GL_RENDERER=OFF -DESC_BUILD_FONTS=OFF
+cmake --build build-headless -j
+```
+
+| Option | Default | Effect |
+| --- | --- | --- |
+| `ESC_BUILD_EXAMPLES` | ON | C/C++ samples, including `demo_reel` |
+| `ESC_BUILD_TESTS` | OFF | C11 suite |
+| `ESC_BUILD_IMGUI_DEMO` | OFF | GLFW + Dear ImGui TELNET client |
+| `ESC_BUILD_WASM` | OFF | Embind + WASM (Emscripten toolchain) |
+| `ESC_BUILD_GL_RENDERER` | ON native | OpenGL 3.3 backend |
+| `ESC_BUILD_FONTS` | ON | FreeType + HarfBuzz + bundled ObelMono |
+| `ESC_BUILD_TELNET` | ON Unix | Host-pumped POSIX Telnetty helper |
+| `ESC_USE_SUSPENDERS` | ON Linux | io_uring coroutine net loop for the demo |
+| `ESC_FETCH_SHADERS` | OFF | Optional ghostty-shaders pack |
+| `ESC_FUZZ` | OFF | libFuzzer harnesses |
+
+### Consume it
+
 ```cmake
-project(my_terminal C CXX)
 find_package(ESCapade 1 REQUIRED)
-add_executable(my_terminal main.cpp)
 target_link_libraries(my_terminal PRIVATE ESCapade::escapade)
-```
-
-Font-enabled packages include the pinned FreeType/HarfBuzz static libraries.
-A font-enabled consumer needs a C++ linker for HarfBuzz, even if its own source
-uses C. Headless packages require only the C core and platform thread library.
-pkg-config files are `escapade.pc` and, when Telnet is enabled, `escapade-telnet.pc`.
-
-```cmake
 if(TARGET ESCapade::telnet)
     target_link_libraries(my_terminal PRIVATE ESCapade::telnet)
 endif()
 ```
 
-The implemented VT/ANSI subset is listed in [docs/vt.md](docs/vt.md). Changes
-for this candidate are in [CHANGELOG.md](CHANGELOG.md).
+Font-enabled packages pull in the pinned FreeType/HarfBuzz static libs. A font-enabled consumer needs a C++ linker for HarfBuzz even if its own sources are C. pkg-config names are `escapade` and, when Telnet is on, `escapade-telnet`. `python3 tools/check_install.py` walks an install prefix and complains when the layout is wrong.
 
-## Browser build and TypeScript
+### Examples
 
-With Emscripten activated and Node >=18:
+| Program | What it shows |
+| --- | --- |
+| `simple_terminal` | ANSI tour, viewport UTF-8 dump |
+| `cpp_terminal` | C++17 RAII facade |
+| `demo_reel` | Original MIT stream: truecolor, plasma, cube, Unicode, DECSTBM, CUP storm. `--live --fps N`, `--record`, `--play`, `--baud` |
+| `gl_terminal` | Linux EGL pbuffer: fonts, AA on/off, `mainImage`, optional PPM |
+| `graphics_demo` | Kitty RGB + sixel placements; `--emit` writes the sequences |
+| `telnet_client` | Host-pumped POSIX client over [Telnetty](https://github.com/StraylightRunMOO/telnetty.h) C 1.2.1 |
 
-```sh
-npm ci --prefix ts
-emcmake cmake -S . -B build-wasm -DESC_BUILD_WASM=ON -DESC_BUILD_EXAMPLES=OFF -DCMAKE_BUILD_TYPE=Release
-PATH="$PWD/ts/node_modules/.bin:$PATH" cmake --build build-wasm -j4
-npm run build --prefix ts
-npm run dev --prefix ts -- --host 127.0.0.1
-```
+`demo_reel` is the compressed embed. `--record \| gzip` is a local snapshot. Do not vendor classic VT movies.
 
-WASM, its ES module, and `.d.mts` declarations are regenerated by the build.
-The module factory and wrapper class are named `ESCapade`.
+## Operational rules
 
-```ts
-import { ESCapade } from "./escapade.js";
+**One terminal, one thread.** An `esc_terminal` and its font sets stay on the thread that created them. Network callbacks enqueue; the GUI thread writes. Independent terminals do not share allocator TLS. The suspenders demo scheduler hosts one active network session per process. The thread backend will happily open several, which is how you find out whether you meant to.
 
-const terminal = await ESCapade.create({ canvas });
-terminal.write("Hello, e\u0301 and 界\r\n");
-terminal.onData(bytes => terminal.write(bytes)); // demo echo source
-terminal.observeResize();
-terminal.start();
-// Later: terminal.destroy();
-```
+**You own the renderer.** Create it against a current GL context, attach it, detach it before destroying the terminal. The core does not make a window for you.
 
-The wrapper owns the WebGL context and animation loop. `destroy()` is idempotent.
-Use `addFont(bytes, style)` for explicit fallback faces, `setFontSize(size, scale)`
-for DPI changes, and `onData` to supply an application transport. Input wiring in
-`input.ts` handles keys, drag selection, clipboard, sanitized paste, optional
-Pointer Events (one-finger scroll, long-press word select), a hidden IME textarea
-for mobile OS keyboards, and Apple-style inertial scrollback (pixel remainder plus
-`0.998^dt_ms` flick decay). The demo page auto-plays the original MIT reel, loads
-a CRT phosphor `mainImage` (identity when `prefers-reduced-motion` is set), and
-keeps a hidden ARIA text mirror of `text()` for screen readers. The IME field is
-the keyboard target; the canvas is `aria-hidden`. Browser TELNET transport bridging
-is outside this release.
+**Borrowed pointers.** Event payloads, cell pointers, and OSC 8 URIs are valid until the next mutation or the end of the callback. Copy them if you need them later. A callback must not destroy or reenter the terminal that is firing it. Free `esc_terminal_text`, `esc_terminal_line_text`, and selection strings with `esc_string_free`.
 
-Screen-reader integration, the viewport dump API, and native AT limits are in
-[docs/accessibility.md](docs/accessibility.md).
+**History is RAM.** Default scrollback is 10,000 Halyard records in per-line Memento arenas. `scroll_max` is the ring. Creation refuses more than a million lines. There is no `/tmp` pager in this release. Main-screen resize reflows soft-wrapped paragraphs across screen and history; alternate screens keep grid resize. Selection is cleared on reflow because pretending otherwise is how you ship a corrupt clipboard.
 
-## Behavior and ownership
+**Treat peer content as input.** CSI/OSC bodies are bounded and malformed sequences recover, but the payload still came off the wire. OSC 52 emits a clipboard *request* event; you decide whether to touch the system clipboard. OSC 8 keeps at most 256 URI targets; when the table is full, new links stay untagged so existing cells cannot change their destinations.
 
-- Streaming UTF-8 is strict across write boundaries. Invalid sequences produce
-  U+FFFD. CSI/OSC strings are bounded; cancel and malformed sequences recover.
-- Supported controls include CR/LF/BS/HT/BEL, SGR colors and attributes, cursor
-  addressing, character/line insertion and deletion, erasure, save/restore,
-  alternate screens, cursor visibility, title events and cursor reports.
-  DECSTBM scrolling regions, history navigation, bracketed paste, OSC palette
-  changes, OSC 8 hyperlinks, OSC 52 clipboard request events, xterm mouse
-  reporting, DSR 5/6 and ED 3 (screen plus history) are supported. The full
-  implemented subset is in [docs/vt.md](docs/vt.md). Paragraph bidi resolution
-  and color emoji are not supported.
-- Wide glyphs use a lead cell plus a width-zero continuation. Edits clear split
-  clusters. Selection returns logical UTF-8, skips continuations and joins soft
-  wraps. A cell holds up to 16 grapheme scalars; excess scalars replace the last
-  scalar with U+FFFD to keep storage bounded.
-- A terminal and its font sets stay on their creating thread. Serialize all calls
-  on that thread. Network callbacks enqueue input for the GUI thread. Independent
-  terminals have separate allocator state; no TLS allocator selects a row owner.
-- Event data is borrowed for the duration of the callback. A callback must not
-  destroy or reenter its emitting terminal. Unregister before destroying callback
-  context. Cell pointers are borrowed until the next mutation. Free selection
-  and viewport dump strings (`esc_terminal_text`, `esc_terminal_line_text`) with
-  `esc_string_free`.
-- Main-screen resize reflows soft-wrapped paragraphs across screen and history,
-  preserving explicit newlines, written spaces, cell styles, links and graphemes.
-  Wide characters stay intact; a one-column viewport retains their cluster until
-  widened. Cursor positions and the scrolled viewport are remapped; selection is
-  cleared. Height changes archive or restore rows within the history limit.
-  Alternate screens retain grid resize behavior; the primary screen reflows on return.
-- Creation returns NULL on failure. Resize commits only after all replacement
-  rows and retained history allocate; failure preserves dimensions, contents,
-  cursor and viewport and emits no resize. Ordinary output can drop a history
-  capture on allocation failure while keeping the live screen usable.
-- Row allocations are 64-byte aligned and Memento-owned. Halyard immutable history
-  records use owned arenas; eviction recycles or releases every record. Rendering
-  uses bounded glyph storage and invalidates all stale UV caches at frame boundaries
-  when the atlas fills. Unchanged rows reuse shaped instances; atlas uploads cover
-  only dirty scanlines.
-- OSC 52 emits a borrowed clipboard request event for the host to handle; queries
-  are ignored. OSC 8 keeps at most 256 distinct URI targets per terminal; when
-  full, new links remain untagged so existing cells cannot change their targets.
+**Images do not read the disk.** Direct Kitty/iTerm2/sixel payloads only. Query replies are `\x1b_Gi=ID;OK\|ENOENT\|EINVAL\x1b\\`.
 
-## Validation and performance
+## Out of this release
 
-See [release validation](docs/release/validation.md) for commands, measurements,
-platform coverage and pending checks. The subsequent remote-branch integration
-is recorded in [merge validation](docs/release/merge-validation.md). CI includes Linux GCC/Clang, sanitizers and
-fuzzing, both Linux network configurations, macOS architectures, and Emscripten.
-No remote CI result is implied by adding the workflow.
+PTY / local shell, SSH, browser TELNET bridging, paragraph bidi, color emoji, Kitty animation and Unicode placeholders, sixel HLS, a Windows GUI, and a macOS kqueue suspenders backend. Unhandled CSI, ESC, and OSC drop and the parser returns to ground. The implemented subset is the contract in [docs/vt.md](docs/vt.md).
 
-The recorded 10 MiB ANSI workload measured 38.0 MiB/s for the repaired baseline
-and 38.1 MiB/s for the expanded core on this Linux ARM64 host. These are local
-measurements, not a speedup claim. Use `build/test/escapade_perf_smoke` to reproduce
-and `ESC_PROFILE=ON` for gprof instrumentation.
+macOS and remote CI sign-off are still pending. This tag does not claim 1.0.0.
 
-Core code is MIT licensed. Bundled fonts retain their OFL license and attribution
-in `assets/fonts/OFL.txt`. Dependency and fixture notices are under `licenses/` and
-`test/fonts/`. This release does not include PTY/local shell, SSH, browser transport
-bridging or a macOS coroutine backend.
+## Where to look next
+
+- `include/escapade/escapade.h` — public C11 API
+- `include/escapade/escapade.hpp` — C++17 facade
+- `include/escapade/escapade_renderer.h` — vtable both GPU backends implement
+- `include/escapade/escapade_telnet.h` — optional host-pumped POSIX helper
+- [docs/vt.md](docs/vt.md) — implemented sequences
+- [docs/accessibility.md](docs/accessibility.md) — viewport dump, ARIA, native AT limits
+- [docs/release/validation.md](docs/release/validation.md) — what has been run, and what has not
+- [CHANGELOG.md](CHANGELOG.md) — this candidate
+
+The headers are the API reference. The examples are how the pieces fit without a tour through ECMA-48 first. We read it so you do not have to.
+
+## License
+
+ESCapade is [MIT](LICENSE). Keep the notice with redistributed copies. Bundled ObelMono remains OFL; attribution lives in `assets/fonts/OFL.txt`. Third-party notices are under `licenses/`. If you improve it, send the patch. If you do not, that is also fine.
