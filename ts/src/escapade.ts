@@ -79,6 +79,7 @@ export class ESCapade {
     private destroyed = false;
     private observer: ResizeObserver | null = null;
     private readonly cleanups = new Set<() => void>();
+    private freezeTime = false;
 
     private constructor(module: ESCapadeModule, term: EscTerminal, canvas: HTMLCanvasElement) {
         this.module    = module;
@@ -107,6 +108,10 @@ export class ESCapade {
         }
         const instance = new ESCapade(module, term, args.canvas);
         instance.setFontSize(opts.fontSize, window.devicePixelRatio || 1);
+        if (typeof matchMedia === "function" &&
+            matchMedia("(prefers-reduced-motion: reduce)").matches) {
+            instance.freezeTime = true;
+        }
         return instance;
     }
 
@@ -209,6 +214,10 @@ export class ESCapade {
     selectionClear(): void { this.term.selectionClear(); }
     selectionText(): string { return this.term.selectionText(); }
 
+    /** Viewport UTF-8 (scroll-aware). Trailing spaces per row are omitted. */
+    text(): string { return this.term.text(); }
+    lineText(row: number): string { return this.term.lineText(row); }
+
     setCustomShader(glsl: string): boolean {
         return this.term.setCustomShader(glsl);
     }
@@ -219,7 +228,7 @@ export class ESCapade {
         if (this.rafHandle !== null) return;
         const tick = () => {
             this.rafHandle = requestAnimationFrame(tick);
-            this.term.setTime((performance.now() - this.startTime) * 1e-3);
+            this.term.setTime(this.freezeTime ? 0 : (performance.now() - this.startTime) * 1e-3);
             this.term.render();
         };
         this.rafHandle = requestAnimationFrame(tick);

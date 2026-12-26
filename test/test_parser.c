@@ -406,3 +406,122 @@ ESC_TEST(parser, regional_indicator_is_wide) {
     ASSERT_EQ_INT(esc_terminal_cell_at(t, 0, 0)->width,     2);
     esc_terminal_destroy(t);
 }
+
+/* ---- ED / DSR / VPA / CSI subset -------------------------------------- */
+
+typedef struct {
+    char bytes[64];
+    size_t length;
+} parser_capture;
+
+static void parser_event(const esc_event *ev, void *user) {
+    parser_capture *c = (parser_capture *)user;
+    if (ev->kind != ESC_EV_DATA || !c)
+        return;
+    if (c->length + ev->as.data.len >= sizeof c->bytes)
+        return;
+    memcpy(c->bytes + c->length, ev->as.data.bytes, ev->as.data.len);
+    c->length += ev->as.data.len;
+    c->bytes[c->length] = '\0';
+}
+
+ESC_TEST(parser, csi_ed_2_preserves_history) {
+    esc_terminal *t = mk_term(5, 2);
+    feed(t, "AAAAA\nBBBBB\nCCCCC");
+    ASSERT_GT(esc_terminal_scroll_max(t), 0);
+    feed(t, "\x1b[2J");
+    ASSERT_EQ_INT(esc_terminal_cell_at(t, 0, 0)->codepoint, (uint32_t)' ');
+    ASSERT_GT(esc_terminal_scroll_max(t), 0);
+    esc_terminal_destroy(t);
+}
+
+ESC_TEST(parser, csi_ed_3_clears_history) {
+    esc_terminal *t = mk_term(5, 2);
+    feed(t, "AAAAA\nBBBBB\nCCCCC");
+    ASSERT_GT(esc_terminal_scroll_max(t), 0);
+    feed(t, "\x1b[3J");
+    ASSERT_EQ_INT(esc_terminal_cell_at(t, 0, 0)->codepoint, (uint32_t)' ');
+    ASSERT_EQ_INT(esc_terminal_scroll_max(t), 0);
+    ASSERT_EQ_INT(esc_terminal_scroll_offset(t), 0);
+    esc_terminal_destroy(t);
+}
+
+ESC_TEST(parser, dsr_5_reports_ok) {
+    esc_terminal *t = mk_term(10, 3);
+    parser_capture cap = {{0}, 0};
+    esc_terminal_set_event_cb(t, parser_event, &cap);
+    feed(t, "\x1b[5n");
+    ASSERT_STR_EQ(cap.bytes, "\x1b[0n");
+    esc_terminal_destroy(t);
+}
+
+ESC_TEST(parser, dsr_6_reports_cursor) {
+    esc_terminal *t = mk_term(10, 5);
+    parser_capture cap = {{0}, 0};
+    esc_terminal_set_event_cb(t, parser_event, &cap);
+    feed(t, "\x1b[3;5H\x1b[6n");
+    ASSERT_STR_EQ(cap.bytes, "\x1b[3;5R");
+    esc_terminal_destroy(t);
+}
+
+ESC_TEST(parser, vpa_respects_origin_mode) {
+    esc_terminal *t = mk_term(8, 4);
+    feed(t, "\x1b[2;3r\x1b[?6h\x1b[1dX");
+    ASSERT_EQ_INT(esc_terminal_cell_at(t, 1, 0)->codepoint, (uint32_t)'X');
+    ASSERT_NE_INT(esc_terminal_cell_at(t, 0, 0)->codepoint, (uint32_t)'X');
+    esc_terminal_destroy(t);
+}
+
+ESC_TEST(parser, csi_cha_sets_column) {
+    esc_terminal *t = mk_term(10, 3);
+    feed(t, "ABCDE\x1b[3GX");
+    ASSERT_EQ_INT(esc_terminal_cell_at(t, 0, 0)->codepoint, (uint32_t)'A');
+    ASSERT_EQ_INT(esc_terminal_cell_at(t, 0, 2)->codepoint, (uint32_t)'X');
+    esc_terminal_destroy(t);
+}
+
+ESC_TEST(parser, csi_cnl_and_cpl) {
+    esc_terminal *t = mk_term(10, 5);
+    feed(t, "\x1b[3;5H\x1b[E");
+    int32_t r, c;
+    esc_terminal_get_cursor(t, &r, &c);
+    ASSERT_EQ_INT(r, 3);
+    ASSERT_EQ_INT(c, 0);
+    feed(t, "\x1b[F");
+    esc_terminal_get_cursor(t, &r, &c);
+    ASSERT_EQ_INT(r, 2);
+    ASSERT_EQ_INT(c, 0);
+    esc_terminal_destroy(t);
+}
+
+ESC_TEST(parser, csi_ech_erases_without_moving) {
+    esc_terminal *t = mk_term(8, 1);
+    feed(t, "ABCDEF\x1b[1;3H\x1b[2X");
+    int32_t r, c;
+    esc_terminal_get_cursor(t, &r, &c);
+    ASSERT_EQ_INT(r, 0);
+    ASSERT_EQ_INT(c, 2);
+    ASSERT_EQ_INT(esc_terminal_cell_at(t, 0, 0)->codepoint, (uint32_t)'A');
+    ASSERT_EQ_INT(esc_terminal_cell_at(t, 0, 2)->codepoint, (uint32_t)' ');
+    ASSERT_EQ_INT(esc_terminal_cell_at(t, 0, 3)->codepoint, (uint32_t)' ');
+    ASSERT_EQ_INT(esc_terminal_cell_at(t, 0, 4)->codepoint, (uint32_t)'E');
+    esc_terminal_destroy(t);
+}
+
+ESC_TEST(parser, csi_ich_shifts_right) {
+    esc_terminal *t = mk_term(8, 1);
+    feed(t, "ABC\x1b[1;2H\x1b[2@X");
+    ASSERT_EQ_INT(esc_terminal_cell_at(t, 0, 0)->codepoint, (uint32_t)'A');
+    ASSERT_EQ_INT(esc_terminal_cell_at(t, 0, 1)->codepoint, (uint32_t)'X');
+    ASSERT_EQ_INT(esc_terminal_cell_at(t, 0, 3)->codepoint, (uint32_t)'B');
+    esc_terminal_destroy(t);
+}
+
+ESC_TEST(parser, csi_el_1_clears_to_bol) {
+    esc_terminal *t = mk_term(5, 1);
+    feed(t, "ABCDE\x1b[1;3H\x1b[1K");
+    ASSERT_EQ_INT(esc_terminal_cell_at(t, 0, 0)->codepoint, (uint32_t)' ');
+    ASSERT_EQ_INT(esc_terminal_cell_at(t, 0, 2)->codepoint, (uint32_t)' ');
+    ASSERT_EQ_INT(esc_terminal_cell_at(t, 0, 3)->codepoint, (uint32_t)'D');
+    esc_terminal_destroy(t);
+}

@@ -1,3 +1,22 @@
+# ESCapade 1.0.0-rc4 validation
+
+Local rc4 checks on Linux ARM64 (Jetson, Cortex-A78AE), Clang 22.1.3, CMake 3.28.3.
+This does **not** claim 1.0.0, remote CI, or macOS sign-off.
+
+| Check | Local result |
+| --- | --- |
+| Clang Release, `ESC_WARNINGS_AS_ERRORS=ON` | 209 C behavior tests, C++17 facade, native GL smoke |
+| Headless ASan/UBSan (fonts/GL off, leaks on) | 188 C tests and facade, including Telnet loopback |
+| Installed package | Separate C and C++17 consumers; relocatable `escapade.pc` / `escapade-telnet.pc` |
+| Examples | `simple_terminal`, `cpp_terminal`, `demo_reel` (turbo) run; `telnet_client` links; `gl_terminal` (Linux EGL) when GL+fonts are on; browser showcase CRT + live reel + IME/inertia (Playwright) |
+| Workload bench (this host, Release) | ASCII 29.55 MiB/s, ANSI 12.92 MiB/s, Unicode 6.08 MiB/s, scrolling 2.70 MiB/s |
+
+Parser coverage added for ED 2 vs ED 3, DSR 5/6, VPA origin mode, CHA/CNL/CPL/ECH/ICH/EL 1. Optional `ESCapade::telnet` loopback covers DATA feed, send, and TTYPE IS. GCC Release, suspenders demo, WASM/TypeScript, Chromium, GLFW GUI, libFuzzer, and macOS were not re-run for rc4.
+
+The rc3 evidence matrix follows. See [merge validation](merge-validation.md) for the earlier remote-branch integration.
+
+---
+
 # ESCapade 1.0.0-rc3 validation
 
 This records the original RC preparation. See [merge validation](merge-validation.md)

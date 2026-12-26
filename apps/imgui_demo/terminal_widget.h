@@ -64,6 +64,12 @@ class TerminalWidget {
         esc_string_free(text);
         return out;
     }
+    std::string screen_text() const {
+        char *text = esc_terminal_text(term_);
+        std::string out = text ? text : "";
+        esc_string_free(text);
+        return out;
+    }
     bool custom_shader(const char *source) { return esc_terminal_set_custom_shader(term_, source); }
     void write_text(const char *text) {
         esc_terminal_write(term_, reinterpret_cast<const uint8_t *>(text),

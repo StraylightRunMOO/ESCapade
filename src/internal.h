@@ -98,6 +98,7 @@ bool esc_buffer_resize(esc_buffer *b, int32_t rows, int32_t cols, esc_cell_attrs
 bool esc_buffer_reflow(esc_buffer *b, int32_t rows, int32_t cols, esc_cell_attrs def,
                        esc_cursor *cursor, bool *pending, esc_cursor *saved);
 void esc_buffer_clear(esc_buffer *b, esc_cell_attrs default_attrs);
+void esc_buffer_clear_history(esc_buffer *b);
 void esc_buffer_clear_line(esc_buffer *b, int32_t row, esc_cell_attrs def);
 void esc_buffer_clear_range(esc_buffer *b, int32_t start_row, int32_t start_col, int32_t end_row,
                             int32_t end_col, esc_cell_attrs def);
@@ -126,8 +127,12 @@ const esc_line *esc_buffer_scrollback_at(const esc_buffer *b, size_t idx);
 void esc_buffer_mark_all_dirty(esc_buffer *b);
 void esc_buffer_clear_dirty(esc_buffer *b);
 
-/* Concatenated UTF-8 text of the visible screen (caller frees). */
+/* Concatenated UTF-8 text of the live screen, ignoring scroll_offset. */
 char *esc_buffer_text(const esc_buffer *b);
+/* Viewport UTF-8 (respects scroll_offset). Trailing ASCII spaces per row
+ * are omitted. Rows joined by '\n'. Caller frees. */
+char *esc_buffer_viewport_text(const esc_buffer *b);
+char *esc_buffer_viewport_line_text(const esc_buffer *b, int32_t row);
 
 size_t esc_buffer_allocations(const esc_buffer *b);
 void esc_buffer_set_memory_failure(esc_buffer *b, size_t n);

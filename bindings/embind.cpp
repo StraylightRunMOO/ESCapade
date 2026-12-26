@@ -298,6 +298,28 @@ class EscTerminalHandle {
         return out;
     }
 
+    std::string text() const {
+        if (!term_)
+            return {};
+        char *raw = esc_terminal_text(term_);
+        if (!raw)
+            return {};
+        std::string out(raw);
+        esc_string_free(raw);
+        return out;
+    }
+
+    std::string lineText(int32_t row) const {
+        if (!term_)
+            return {};
+        char *raw = esc_terminal_line_text(term_, row);
+        if (!raw)
+            return {};
+        std::string out(raw);
+        esc_string_free(raw);
+        return out;
+    }
+
     /* ---- Input forwarding ---- */
 
     void sendKey(const std::string &utf8) {
@@ -541,6 +563,8 @@ EMSCRIPTEN_BINDINGS(escapade) {
         .function("selectionExtend", &EscTerminalHandle::selectionExtend)
         .function("selectionClear", &EscTerminalHandle::selectionClear)
         .function("selectionText", &EscTerminalHandle::selectionText)
+        .function("text", &EscTerminalHandle::text)
+        .function("lineText", &EscTerminalHandle::lineText)
         .function("sendKey", &EscTerminalHandle::sendKey)
         .function("sendMouse", &EscTerminalHandle::sendMouse)
         .function("setCustomShader", &EscTerminalHandle::setCustomShader);

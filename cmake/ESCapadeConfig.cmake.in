@@ -1,7 +1,11 @@
 @PACKAGE_INIT@
 set(ESCapade_VERSION_STRING "@ESC_VERSION_STRING@")
+set(ESC_BUILD_TELNET @ESC_BUILD_TELNET@)
 include(CMakeFindDependencyMacro)
 find_dependency(Threads)
+if(@ESC_TELNET_HAVE_ZLIB@)
+    find_dependency(ZLIB)
+endif()
 if(@ESC_BUILD_GL_RENDERER@)
     find_dependency(OpenGL)
 endif()

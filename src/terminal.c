@@ -16,7 +16,7 @@
 #include <string.h>
 
 #ifndef ESC_VERSION_STRING
-#define ESC_VERSION_STRING "1.0.0-rc3"
+#define ESC_VERSION_STRING "1.0.0-rc4"
 #endif
 
 /* ---- Defaults ---------------------------------------------------------- */
@@ -386,6 +386,26 @@ const esc_cell *esc_terminal_cell_at(const esc_terminal *t, int32_t row, int32_t
     if (!t)
         return NULL;
     return esc_buffer_cell_const(t->buf, row, col);
+}
+
+char *esc_terminal_text(const esc_terminal *t) {
+    if (!t) {
+        char *s = (char *)malloc(1);
+        if (s)
+            s[0] = '\0';
+        return s;
+    }
+    return esc_buffer_viewport_text(t->buf);
+}
+
+char *esc_terminal_line_text(const esc_terminal *t, int32_t row) {
+    if (!t) {
+        char *s = (char *)malloc(1);
+        if (s)
+            s[0] = '\0';
+        return s;
+    }
+    return esc_buffer_viewport_line_text(t->buf, row);
 }
 
 /* ---- Selection --------------------------------------------------------- */

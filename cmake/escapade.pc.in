@@ -1,0 +1,10 @@
+prefix=${pcfiledir}/../..
+exec_prefix=${prefix}
+libdir=${prefix}/lib
+includedir=${prefix}/include
+
+Name: ESCapade
+Description: C11 terminal emulator core
+Version: @ESC_VERSION_STRING@
+Cflags: -I${includedir}
+Libs: -L${libdir} @ESC_PC_LIBS@

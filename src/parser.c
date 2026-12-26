@@ -464,8 +464,11 @@ static void esc_csi_dispatch(esc_parser *p, uint8_t final_byte) {
                                    t->default_attrs);
         } else if (mode == 1) {
             esc_buffer_clear_range(t->buf, 0, 0, t->cursor.row, t->cursor.col, t->default_attrs);
-        } else if (mode == 2 || mode == 3) {
+        } else if (mode == 2) {
             esc_buffer_clear(t->buf, t->default_attrs);
+        } else if (mode == 3) {
+            esc_buffer_clear(t->buf, t->default_attrs);
+            esc_buffer_clear_history(t->buf);
         }
         break;
     }
@@ -517,7 +520,8 @@ static void esc_csi_dispatch(esc_parser *p, uint8_t final_byte) {
     }
     case 'd': { /* VPA */
         int32_t r = esc_parser_param(p, 0, 1);
-        esc_cursor_set(t, r - 1, t->cursor.col);
+        esc_cursor_set(t, r - 1 + (t->origin_mode ? esc_buffer_scroll_top(t->buf) : 0),
+                       t->cursor.col);
         break;
     }
     case 'h': /* SM / DECSET */
@@ -599,19 +603,20 @@ static void esc_csi_dispatch(esc_parser *p, uint8_t final_byte) {
         t->default_attrs = p->gr;
         break;
     case 'n': { /* DSR */
-        if (p->nparams > 0 && p->params[0] == 6) {
-            /* CPR — Cursor Position Report */
-            char rpt[32];
-            int len =
-                snprintf(rpt, sizeof rpt, "\x1b[%d;%dR", t->cursor.row + 1, t->cursor.col + 1);
-            if (len > 0) {
-                esc_event ev = {
-                    .kind = ESC_EV_DATA,
-                    .as.data.bytes = (const uint8_t *)rpt,
-                    .as.data.len = (size_t)len,
-                };
-                esc_terminal_emit(t, &ev);
-            }
+        int32_t code = esc_parser_param(p, 0, 0);
+        char rpt[32];
+        int len = 0;
+        if (code == 6)
+            len = snprintf(rpt, sizeof rpt, "\x1b[%d;%dR", t->cursor.row + 1, t->cursor.col + 1);
+        else if (code == 5)
+            len = snprintf(rpt, sizeof rpt, "\x1b[0n");
+        if (len > 0) {
+            esc_event ev = {
+                .kind = ESC_EV_DATA,
+                .as.data.bytes = (const uint8_t *)rpt,
+                .as.data.len = (size_t)len,
+            };
+            esc_terminal_emit(t, &ev);
         }
         break;
     }

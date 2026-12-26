@@ -9,7 +9,7 @@ jobs:
         suspenders: [ON, OFF]
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y libgl-dev libegl-dev liburing-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev clang-tidy
+      - run: sudo apt-get update && sudo apt-get install -y libgl-dev libegl-dev liburing-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev clang-tidy zlib1g-dev
       - run: cmake -S . -B build -DCMAKE_C_COMPILER=${{ matrix.compiler }} -DCMAKE_CXX_COMPILER=${{ matrix.compiler == 'gcc' && 'g++' || 'clang++' }} -DCMAKE_BUILD_TYPE=Release -DESC_WARNINGS_AS_ERRORS=ON -DESC_BUILD_TESTS=ON -DESC_BUILD_IMGUI_DEMO=ON -DESC_USE_SUSPENDERS=${{ matrix.suspenders }}
       - run: cmake --build build -j2
       - run: ctest --test-dir build --output-on-failure

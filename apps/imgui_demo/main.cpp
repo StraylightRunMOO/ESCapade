@@ -107,6 +107,10 @@ void on_key(GLFWwindow *w, int key, int scancode, int action, int mods) {
         glfwSetClipboardString(w, ctx->widget->selection_text().c_str());
         return;
     }
+    if (ctrl && (mods & GLFW_MOD_SHIFT) && key == GLFW_KEY_T) {
+        glfwSetClipboardString(w, ctx->widget->screen_text().c_str());
+        return;
+    }
     if (ctrl && (mods & GLFW_MOD_SHIFT) && key == GLFW_KEY_V) {
         const char *pasted = glfwGetClipboardString(w);
         if (pasted) {
@@ -326,7 +330,9 @@ CliArgs parse_args(int argc, char **argv) {
         } else if (std::strncmp(argv[i], "--connect=", 10) == 0) {
             a.connect_uri = argv[i] + 10;
         } else if (std::strcmp(argv[i], "--help") == 0 || std::strcmp(argv[i], "-h") == 0) {
-            std::printf("Usage: %s [--connect tcp://host:port]\n",
+            std::printf("Usage: %s [--connect tcp://host:port]\n"
+                        "  Ctrl+Shift+C copy selection, Ctrl+Shift+V paste,\n"
+                        "  Ctrl+Shift+T copy the viewport UTF-8 (screen-reader dump).\n",
                         argc > 0 ? argv[0] : "escapade_demo");
             std::exit(0);
         }
@@ -404,6 +410,7 @@ int main(int argc, char **argv) {
         }
 
         bool show_shader = false;
+        bool show_screen_text = false;
         char shader_source[8192] = "void mainImage(out vec4 color, in vec2 coord) { "
                                    "color=texture(iChannel0,coord/iResolution.xy); }";
         bool shader_ok = true;
@@ -445,6 +452,9 @@ int main(int argc, char **argv) {
                 if (ImGui::SmallButton("Shader"))
                     show_shader = true;
                 ImGui::SameLine();
+                if (ImGui::SmallButton("Screen text"))
+                    show_screen_text = true;
+                ImGui::SameLine();
                 ImGui::Text("%s", widget.connected() ? "[connected]" : "[idle]");
 
                 /* Right-aligned controls. */
@@ -467,6 +477,22 @@ int main(int argc, char **argv) {
                 ImGui::EndMainMenuBar();
             }
 
+            if (show_screen_text) {
+                if (ImGui::Begin("Viewport text", &show_screen_text)) {
+                    const std::string dump = widget.screen_text();
+                    ImGui::TextWrapped(
+                        "UTF-8 of the drawn viewport (esc_terminal_text). GLFW and ImGui "
+                        "do not expose an AT-SPI/NSAccessibility tree; copy this into an "
+                        "accessible editor, or wire the dump into a platform AT bridge.");
+                    ImGui::Separator();
+                    ImGui::BeginChild("screen-text", ImVec2(640, 280), true);
+                    ImGui::TextUnformatted(dump.c_str());
+                    ImGui::EndChild();
+                    if (ImGui::Button("Copy"))
+                        glfwSetClipboardString(window, dump.c_str());
+                }
+                ImGui::End();
+            }
             if (show_shader) {
                 if (ImGui::Begin("Custom shader", &show_shader)) {
                     ImGui::InputTextMultiline("GLSL", shader_source, sizeof shader_source,

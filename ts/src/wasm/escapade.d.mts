@@ -51,6 +51,8 @@ export interface EscTerminal extends ClassHandle {
   sendPaste(_0: EmbindString): void;
   uriAt(_0: number, _1: number): string;
   selectionText(): string;
+  text(): string;
+  lineText(_0: number): string;
   sendKey(_0: EmbindString): void;
   setCustomShader(_0: EmbindString): boolean;
   setEventCb(_0: any): void;

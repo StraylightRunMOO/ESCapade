@@ -7,8 +7,8 @@
  *
  * Layout invariants for hot structs are enforced via _Static_assert.
  */
-#ifndef ESC_H
-#define ESC_H
+#ifndef ESCAPADE_H
+#define ESCAPADE_H
 
 #include <stdalign.h>
 #include <stdbool.h>
@@ -206,6 +206,17 @@ ESC_API void esc_terminal_get_cursor(const esc_terminal *t, int32_t *row, int32_
 
 ESC_API const esc_cell *esc_terminal_cell_at(const esc_terminal *t, int32_t row, int32_t col);
 
+/* ---- Plain text (accessibility / hosts) -------------------------------- */
+
+/* UTF-8 of the current viewport (respects scroll_offset, matches what the
+ * renderer draws). Rows are joined with '\n'; trailing ASCII spaces on each
+ * row are omitted. Combining marks and wide-glyph lead cells are included;
+ * continuation cells are skipped. Caller frees with esc_string_free. */
+ESC_API char *esc_terminal_text(const esc_terminal *t);
+/* One viewport row (0 .. rows-1). Same encoding rules as esc_terminal_text.
+ * Out-of-range rows return an empty string. Caller frees with esc_string_free. */
+ESC_API char *esc_terminal_line_text(const esc_terminal *t, int32_t row);
+
 /* ---- Selection & clipboard -------------------------------------------- */
 
 typedef enum { ESC_SEL_NONE = 0, ESC_SEL_NORMAL, ESC_SEL_WORD, ESC_SEL_LINE } esc_sel_mode;
@@ -222,6 +233,8 @@ ESC_API void esc_string_free(char *s);
 /* ---- Input forwarding (UTF-8 keys, mouse) ----------------------------- */
 
 ESC_API void esc_terminal_send_key(esc_terminal *t, const char *utf8, size_t len);
+/* button 0/1/2 = left/middle/right, 3 = motion, 64/65 = wheel up/down.
+ * Emits ESC_EV_DATA only when a reporting mode is enabled. */
 ESC_API void esc_terminal_send_mouse(esc_terminal *t, int32_t row, int32_t col, int32_t button,
                                      bool pressed);
 
@@ -259,13 +272,6 @@ ESC_API const char *esc_terminal_hit_test_uri(const esc_terminal *t, int32_t row
 
 /* ---- Mouse reporting (DECSET 9 / 1000 / 1002 / 1003 / 1006 / 1015) --- */
 
-/* Host wants to tell the terminal "mouse was at (row,col), button b,
- * pressed/released". button 3 means "motion over no button". For wheels,
- * pass button 64 (up) or 65 (down) with pressed=true. The terminal emits
- * an ESC_EV_DATA event only if the currently-enabled reporting mode cares
- * about this event; otherwise this call is a no-op. */
-/* (also see declaration of esc_terminal_send_mouse further up in this file) */
-
 /* Programmatic access to the mouse-reporting flags, for hosts that want
  * to adapt their own event stream (e.g. only hook up a global motion
  * listener when DECSET 1003 is on). Returns a bitmask:
@@ -286,4 +292,4 @@ ESC_API const char *esc_version(void);
 } /* extern "C" */
 #endif
 
-#endif /* ESC_H */
+#endif /* ESCAPADE_H */

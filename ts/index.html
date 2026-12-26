@@ -2,32 +2,134 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>ESCapade — WASM demo</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+    <meta name="theme-color" content="#080808" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <title>ESCapade — WASM showcase</title>
     <style>
       :root { color-scheme: dark; }
+      *, *::before, *::after { box-sizing: border-box; }
       html, body {
         margin: 0;
         padding: 0;
-        background: #101010;
+        height: 100%;
+        background: #080808;
         color: #e0e0e0;
         font-family: ui-monospace, "JetBrains Mono", Menlo, monospace;
+        overflow: hidden;
+        overscroll-behavior: none;
       }
       body {
-        display: grid;
-        place-items: center;
-        min-height: 100vh;
+        min-height: 100dvh;
+        height: 100dvh;
+        display: flex;
+        flex-direction: column;
+        padding:
+          env(safe-area-inset-top, 0px)
+          env(safe-area-inset-right, 0px)
+          env(safe-area-inset-bottom, 0px)
+          env(safe-area-inset-left, 0px);
+      }
+      main {
+        display: flex;
+        flex-direction: column;
+        flex: 1;
+        min-height: 0;
+        gap: 0.55rem;
+        padding: 0.65rem 0.75rem 0.5rem;
+      }
+      header h1 {
+        font-size: 1rem;
+        font-weight: 600;
+        margin: 0;
+        letter-spacing: 0.04em;
+      }
+      header p {
+        margin: 0.15rem 0 0;
+        font-size: 0.75rem;
+        color: #8a8a8a;
+      }
+      #controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem 0.75rem;
+        align-items: center;
+        font-size: 0.8rem;
+      }
+      #controls label { display: flex; gap: 0.4rem; align-items: center; }
+      #controls input, #controls select, #controls button {
+        background: #161616;
+        color: inherit;
+        border: 1px solid #3a3a3a;
+        font: inherit;
+        padding: 0.35rem 0.55rem;
+        border-radius: 4px;
+      }
+      #controls button { cursor: pointer; }
+      #controls button:hover { border-color: #5af; }
+      #controls button:focus, #controls select:focus, #controls input:focus {
+        outline: 2px solid #5af;
+        outline-offset: 2px;
+      }
+      #type-btn { display: none; }
+      @media (pointer: coarse), (max-width: 640px) {
+        #type-btn { display: inline-flex; }
+      }
+      #stage {
+        position: relative;
+        flex: 1;
+        min-height: 8rem;
+        touch-action: none;
+        overscroll-behavior: none;
+        box-shadow: inset 0 0 0 1px #2a2a2a;
+        overflow: hidden;
+        background: #050505;
+      }
+      #stage:focus-within {
+        outline: 2px solid #5af;
+        outline-offset: 2px;
       }
       canvas#escapade {
-        background: #101010;
-        outline: 1px solid #333;
-        max-width: 100vw;
+        display: block;
+        width: 100%;
+        height: 100%;
+        background: #050505;
+        touch-action: none;
+        user-select: none;
+        -webkit-user-select: none;
       }
-      canvas#escapade:focus { outline-color: #5af; }
+      .status { font-size: 0.75rem; color: #9a9a9a; min-height: 1.2em; margin: 0; }
     </style>
   </head>
   <body>
-    <canvas id="escapade" tabindex="0"></canvas>
+    <main>
+      <header>
+        <h1>ESCapade</h1>
+        <p>GPU terminal · original MIT demo reel · CRT phosphor</p>
+      </header>
+      <div id="controls">
+        <button type="button" id="reel-play">Play reel</button>
+        <button type="button" id="type-btn">Type</button>
+        <label for="shader-select">Post shader
+          <select id="shader-select">
+            <option value="">Default pass</option>
+            <option value="crt">CRT phosphor</option>
+            <option value="identity">Identity mainImage</option>
+            <option value="tint">Warm tint</option>
+          </select>
+        </label>
+        <label for="shader-url">GLSL URL
+          <input id="shader-url" type="url" size="24" placeholder="/shaders/crt.glsl" />
+        </label>
+        <button type="button" id="shader-load">Load URL</button>
+      </div>
+      <p class="status" id="shader-status" aria-live="polite"></p>
+      <div id="stage">
+        <canvas id="escapade" width="640" height="384"></canvas>
+      </div>
+    </main>
     <script type="module" src="/src/index.ts"></script>
   </body>
 </html>

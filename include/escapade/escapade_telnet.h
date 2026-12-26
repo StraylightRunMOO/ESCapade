@@ -1,11 +1,13 @@
 /*
- * escapade_telnet.h — minimal helpers for wiring Telnetty into a terminal.
+ * escapade_telnet.h — optional Telnetty TCP client helpers.
  *
- * The core itself is transport-agnostic. This header lives separately so
- * the WASM build can omit it without dragging in BSD socket symbols.
+ * Built only when ESC_BUILD_TELNET=ON (native Unix default). The terminal
+ * core stays transport-agnostic; link ESCapade::telnet for these symbols.
+ * Sessions are single-threaded: serialize every call on the creating thread.
+ * WASM builds omit this header.
  */
-#ifndef ESC_TELNET_H
-#define ESC_TELNET_H
+#ifndef ESCAPADE_TELNET_H
+#define ESCAPADE_TELNET_H
 
 #include "escapade.h"
 
@@ -22,6 +24,8 @@ typedef struct {
     bool        enable_naws;
     bool        enable_mccp2;
 } esc_telnet_opts;
+
+ESC_API void esc_telnet_opts_default(esc_telnet_opts *out);
 
 ESC_API esc_telnet_session* esc_telnet_open(const esc_telnet_opts* opts);
 ESC_API void               esc_telnet_close(esc_telnet_session* s);
@@ -43,4 +47,4 @@ ESC_API void esc_telnet_send(esc_telnet_session* s,
 } /* extern "C" */
 #endif
 
-#endif /* ESC_TELNET_H */
+#endif /* ESCAPADE_TELNET_H */

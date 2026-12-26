@@ -6,13 +6,16 @@
  * core with `-fno-exceptions -fno-rtti` and consume from any C++17
  * project.
  */
-#ifndef ESC_HPP
-#define ESC_HPP
+#ifndef ESCAPADE_HPP
+#define ESCAPADE_HPP
 
 #include "escapade.h"
 #include "escapade_renderer.h"
 #ifdef ESC_HAVE_FONTS
 #include "escapade_font.h"
+#endif
+#ifdef ESC_HAVE_TELNET
+#include "escapade_telnet.h"
 #endif
 
 #include <cstring>
@@ -84,8 +87,16 @@ class Terminal {
     void paste(std::string_view text) noexcept {
         ::esc_terminal_send_paste(raw(), text.data(), text.size());
     }
+    void send_key(std::string_view utf8) noexcept {
+        ::esc_terminal_send_key(raw(), utf8.data(), utf8.size());
+    }
+    void send_mouse(int row, int col, int button, bool pressed) noexcept {
+        ::esc_terminal_send_mouse(raw(), row, col, button, pressed);
+    }
+    void set_time(float seconds) noexcept { ::esc_terminal_set_time(raw(), seconds); }
     void scroll_to(size_t offset) noexcept { ::esc_terminal_scroll_to(raw(), offset); }
     void scroll_by(int64_t delta) noexcept { ::esc_terminal_scroll_by(raw(), delta); }
+    void scroll_reset() noexcept { ::esc_terminal_scroll_reset(raw()); }
     size_t scroll_offset() const noexcept { return ::esc_terminal_scroll_offset(raw()); }
     size_t scroll_max() const noexcept { return ::esc_terminal_scroll_max(raw()); }
     void set_palette_entry(int idx, uint32_t rgba) noexcept {
@@ -94,18 +105,35 @@ class Terminal {
     uint32_t palette_entry(int idx) const noexcept {
         return ::esc_terminal_get_palette_entry(raw(), idx);
     }
+    void reset_palette_entry(int idx) noexcept { ::esc_terminal_reset_palette_entry(raw(), idx); }
     void set_color(int role, uint32_t rgba) noexcept {
         ::esc_terminal_set_color(raw(), role, rgba);
     }
     uint32_t color(int role) const noexcept { return ::esc_terminal_get_color(raw(), role); }
+    void reset_color(int role) noexcept { ::esc_terminal_reset_color(raw(), role); }
     std::string uri_at(int row, int col) const {
         const char *s = ::esc_terminal_hit_test_uri(raw(), row, col);
         return s ? s : "";
     }
     int mouse_mode() const noexcept { return ::esc_terminal_mouse_mode(raw()); }
+    void move_cursor(int row, int col) noexcept { ::esc_terminal_move_cursor(raw(), row, col); }
+    void cursor(int32_t *row, int32_t *col) const noexcept {
+        ::esc_terminal_get_cursor(raw(), row, col);
+    }
+    [[nodiscard]] const ::esc_cell *cell_at(int row, int col) const noexcept {
+        return ::esc_terminal_cell_at(raw(), row, col);
+    }
+    void selection_begin(int row, int col, ::esc_sel_mode mode = ESC_SEL_NORMAL) noexcept {
+        ::esc_terminal_selection_begin(raw(), row, col, mode);
+    }
+    void selection_extend(int row, int col) noexcept {
+        ::esc_terminal_selection_extend(raw(), row, col);
+    }
+    void selection_clear() noexcept { ::esc_terminal_selection_clear(raw()); }
     void clear() noexcept { ::esc_terminal_clear(handle_.get()); }
     void reset() noexcept { ::esc_terminal_reset(handle_.get()); }
     void render() noexcept { ::esc_terminal_render(handle_.get()); }
+    [[nodiscard]] static const char *version() noexcept { return ::esc_version(); }
 
     [[nodiscard]] int cols() const noexcept { return ::esc_terminal_cols(handle_.get()); }
     [[nodiscard]] int rows() const noexcept { return ::esc_terminal_rows(handle_.get()); }
@@ -121,6 +149,24 @@ class Terminal {
 
     [[nodiscard]] std::string selection_text() const {
         char *raw = ::esc_terminal_selection_text(handle_.get());
+        if (!raw)
+            return {};
+        std::string out(raw);
+        ::esc_string_free(raw);
+        return out;
+    }
+
+    [[nodiscard]] std::string text() const {
+        char *raw = ::esc_terminal_text(handle_.get());
+        if (!raw)
+            return {};
+        std::string out(raw);
+        ::esc_string_free(raw);
+        return out;
+    }
+
+    [[nodiscard]] std::string line_text(int row) const {
+        char *raw = ::esc_terminal_line_text(handle_.get(), row);
         if (!raw)
             return {};
         std::string out(raw);
@@ -148,6 +194,39 @@ class Terminal {
     EventCallback callback_;
 };
 
+#ifdef ESC_HAVE_TELNET
+struct TelnetOptions : public ::esc_telnet_opts {
+    TelnetOptions() noexcept { ::esc_telnet_opts_default(this); }
+};
+
+class TelnetSession {
+  public:
+    TelnetSession() = delete;
+    explicit TelnetSession(const ::esc_telnet_opts &opts)
+        : handle_(::esc_telnet_open(&opts), &::esc_telnet_close) {}
+
+    TelnetSession(const TelnetSession &) = delete;
+    TelnetSession &operator=(const TelnetSession &) = delete;
+    TelnetSession(TelnetSession &&) noexcept = default;
+    TelnetSession &operator=(TelnetSession &&) noexcept = default;
+
+    [[nodiscard]] bool valid() const noexcept { return bool(handle_); }
+    [[nodiscard]] ::esc_telnet_session *raw() const noexcept { return handle_.get(); }
+
+    bool pump(Terminal &term) noexcept { return ::esc_telnet_pump(raw(), term.raw()); }
+    void notify_resize(int cols, int rows) noexcept {
+        ::esc_telnet_notify_resize(raw(), cols, rows);
+    }
+    void send(std::string_view bytes) noexcept {
+        ::esc_telnet_send(raw(), reinterpret_cast<const uint8_t *>(bytes.data()), bytes.size());
+    }
+
+  private:
+    using Handle = std::unique_ptr<::esc_telnet_session, decltype(&::esc_telnet_close)>;
+    Handle handle_{nullptr, &::esc_telnet_close};
+};
+#endif
+
 } // namespace escapade
 
-#endif // ESC_HPP
+#endif /* ESCAPADE_HPP */

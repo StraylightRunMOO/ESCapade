@@ -7,8 +7,8 @@
  *
  * Both consume the same GLSL sources from the src/shaders directory.
  */
-#ifndef ESC_RENDERER_H
-#define ESC_RENDERER_H
+#ifndef ESCAPADE_RENDERER_H
+#define ESCAPADE_RENDERER_H
 
 #include "escapade.h"
 
@@ -124,4 +124,4 @@ ESC_API void esc_renderer_webgl_destroy(esc_renderer *r);
 } /* extern "C" */
 #endif
 
-#endif /* ESC_RENDERER_H */
+#endif /* ESCAPADE_RENDERER_H */

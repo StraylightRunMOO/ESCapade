@@ -1,0 +1,11 @@
+prefix=${pcfiledir}/../..
+exec_prefix=${prefix}
+libdir=${prefix}/lib
+includedir=${prefix}/include
+
+Name: escapade-telnet
+Description: Optional Telnetty TCP client helpers for ESCapade
+Version: @ESC_VERSION_STRING@
+Requires: escapade
+Cflags: -I${includedir}
+Libs: -L${libdir} @ESC_TELNET_PC_LIBS@

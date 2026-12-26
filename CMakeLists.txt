@@ -4,7 +4,7 @@ project(ESCapade
     LANGUAGES C CXX
 )
 
-set(ESC_VERSION_STRING "1.0.0-rc3")
+set(ESC_VERSION_STRING "1.0.0-rc4")
 
 # ---- Standards ------------------------------------------------------------
 set(CMAKE_C_STANDARD              11)
@@ -56,6 +56,22 @@ if(ESC_USE_SUSPENDERS AND NOT (CMAKE_SYSTEM_NAME STREQUAL "Linux"))
         "Disable with -DESC_USE_SUSPENDERS=OFF on this platform.")
 endif()
 
+if(UNIX AND NOT EMSCRIPTEN)
+    set(_default_telnet ON)
+else()
+    set(_default_telnet OFF)
+endif()
+option(ESC_BUILD_TELNET
+    "Build optional Telnetty TCP client helpers (ESCapade::telnet)"
+    ${_default_telnet})
+if(ESC_BUILD_TELNET AND (EMSCRIPTEN OR WIN32))
+    message(FATAL_ERROR
+        "ESC_BUILD_TELNET requires POSIX sockets on a native Unix host. "
+        "Disable with -DESC_BUILD_TELNET=OFF.")
+endif()
+
+set(ESC_TELNET_HAVE_ZLIB 0)
+
 # ---- Dependencies ---------------------------------------------------------
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/FetchDependencies.cmake)
 
@@ -85,8 +101,6 @@ if(ESC_BUILD_WASM)
 endif()
 
 # ---- Headers + config -----------------------------------------------------
-install(DIRECTORY include/ DESTINATION include)
-
 configure_file(
     "${CMAKE_CURRENT_SOURCE_DIR}/cmake/escapade_config.h.in"
     "${CMAKE_CURRENT_BINARY_DIR}/escapade_config.h"
@@ -104,3 +118,19 @@ install(FILES "${CMAKE_CURRENT_BINARY_DIR}/ESCapadeConfig.cmake"
 install(DIRECTORY licenses/ DESTINATION share/licenses/ESCapade)
 install(FILES LICENSE DESTINATION share/licenses/ESCapade)
 install(FILES assets/fonts/OFL.txt DESTINATION share/licenses/ESCapade RENAME ObelMono-OFL.txt)
+
+set(ESC_PC_LIBS "-lescapade_core")
+if(NOT EMSCRIPTEN)
+    set(ESC_PC_LIBS "${ESC_PC_LIBS} -lpthread")
+endif()
+if(ESC_BUILD_FONTS)
+    set(ESC_PC_LIBS "${ESC_PC_LIBS} -lharfbuzz -lfreetype -lm")
+endif()
+if(ESC_BUILD_GL_RENDERER AND NOT EMSCRIPTEN)
+    set(ESC_PC_LIBS "${ESC_PC_LIBS} -lGL")
+endif()
+configure_file(
+    "${CMAKE_CURRENT_SOURCE_DIR}/cmake/escapade.pc.in"
+    "${CMAKE_CURRENT_BINARY_DIR}/escapade.pc"
+    @ONLY)
+install(FILES "${CMAKE_CURRENT_BINARY_DIR}/escapade.pc" DESTINATION lib/pkgconfig)

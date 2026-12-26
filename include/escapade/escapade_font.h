@@ -1,5 +1,5 @@
-#ifndef ESC_FONT_H
-#define ESC_FONT_H
+#ifndef ESCAPADE_FONT_H
+#define ESCAPADE_FONT_H
 #include "escapade.h"
 #ifdef __cplusplus
 extern "C" {
@@ -27,4 +27,4 @@ ESC_API void esc_terminal_set_fonts(esc_terminal *terminal, esc_font_set *fonts)
 #ifdef __cplusplus
 }
 #endif
-#endif
+#endif /* ESCAPADE_FONT_H */

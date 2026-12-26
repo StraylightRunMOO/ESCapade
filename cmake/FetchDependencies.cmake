@@ -7,16 +7,7 @@ if(POLICY CMP0135)
 endif()
 
 # ---------------------------------------------------------------------------
-# nlohmann/json — config files (kept from original).
-# ---------------------------------------------------------------------------
-FetchContent_Declare(
-    nlohmann_json
-    GIT_REPOSITORY https://github.com/nlohmann/json.git
-    GIT_TAG        9cca280a4d0ccf0c08f47a99aa71d1b0e52f8d03
-)
-
-# ---------------------------------------------------------------------------
-# Halyard — single-header C11 rope, backs scrollback + active screen.
+# Halyard — single-header C11 rope, backs immutable history records.
 # ---------------------------------------------------------------------------
 FetchContent_Declare(
     halyard
@@ -34,7 +25,8 @@ FetchContent_Declare(
 )
 
 # ---------------------------------------------------------------------------
-# Telnetty — TELNET protocol parser (ImGui demo network session).
+# Telnetty — TELNET protocol parser (optional ESCapade::telnet helper and
+# the ImGui demo's own network translation unit).
 # ---------------------------------------------------------------------------
 FetchContent_Declare(
     telnetty
@@ -98,17 +90,11 @@ FetchContent_Declare(
 )
 
 # ---------------------------------------------------------------------------
-# nlohmann/json builds cleanly via MakeAvailable.
+# Halyard / Memento are single-header style libs whose own CMakeLists pull
+# in tests, examples, and benchmarks we don't want — and their BUILD_TESTS
+# option names collide with ours. Populate without MakeAvailable.
 # ---------------------------------------------------------------------------
-FetchContent_MakeAvailable(nlohmann_json)
-
-# ---------------------------------------------------------------------------
-# Halyard / Memento / Telnetty are all single-header style libs whose own
-# CMakeLists pull in tests, examples, and benchmarks we don't want — and
-# their `BUILD_TESTS` option names collide with ours. We Populate them
-# without MakeAvailable, then expose include dirs through interface targets.
-# ---------------------------------------------------------------------------
-foreach(_dep IN ITEMS halyard memento telnetty)
+foreach(_dep IN ITEMS halyard memento)
     FetchContent_GetProperties(${_dep})
     if(NOT ${_dep}_POPULATED)
         FetchContent_Populate(${_dep})
@@ -125,10 +111,16 @@ target_include_directories(escapade_memento INTERFACE
     "${memento_SOURCE_DIR}/include"
 )
 
-add_library(escapade_telnetty INTERFACE)
-target_include_directories(escapade_telnetty SYSTEM INTERFACE
-    "${telnetty_SOURCE_DIR}/include"
-)
+if(ESC_BUILD_TELNET OR ESC_BUILD_IMGUI_DEMO)
+    FetchContent_GetProperties(telnetty)
+    if(NOT telnetty_POPULATED)
+        FetchContent_Populate(telnetty)
+    endif()
+    add_library(escapade_telnetty INTERFACE)
+    target_include_directories(escapade_telnetty SYSTEM INTERFACE
+        "${telnetty_SOURCE_DIR}/include"
+    )
+endif()
 
 # ---------------------------------------------------------------------------
 # Optional deps — only fetched when their feature is enabled.

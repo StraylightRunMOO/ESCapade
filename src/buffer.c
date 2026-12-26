@@ -607,6 +607,16 @@ void esc_buffer_clear(esc_buffer *b, esc_cell_attrs def) {
         esc_line_clear(&b->visible[i], def);
 }
 
+void esc_buffer_clear_history(esc_buffer *b) {
+    if (!b)
+        return;
+    size_t cap = b->sb.cap;
+    esc_memory *memory = b->memory;
+    sb_free(&b->sb);
+    (void)sb_init(&b->sb, cap, memory);
+    b->scroll_offset = 0;
+}
+
 void esc_buffer_clear_line(esc_buffer *b, int32_t row, esc_cell_attrs def) {
     esc_line *ln = esc_buffer_line(b, row);
     if (ln)
@@ -801,13 +811,22 @@ void esc_buffer_clear_dirty(esc_buffer *b) {
         b->visible[i].dirty = false;
 }
 
+static char *esc_strdup_empty(void) {
+    char *z = (char *)malloc(1);
+    if (z)
+        z[0] = '\0';
+    return z;
+}
+
+static size_t esc_rtrim_ascii_spaces(const char *s, size_t n) {
+    while (n > 0 && s[n - 1] == ' ')
+        --n;
+    return n;
+}
+
 char *esc_buffer_text(const esc_buffer *b) {
-    if (!b) {
-        char *z = (char *)malloc(1);
-        if (z)
-            z[0] = '\0';
-        return z;
-    }
+    if (!b)
+        return esc_strdup_empty();
     size_t cap = (size_t)b->rows * ((size_t)b->cols * 64 + 1) + 1;
     char *out = malloc(cap);
     if (!out)
@@ -820,6 +839,45 @@ char *esc_buffer_text(const esc_buffer *b) {
             return NULL;
         }
         size_t n = strlen(line);
+        memcpy(out + off, line, n);
+        off += n;
+        free(line);
+        if (r + 1 < b->rows)
+            out[off++] = '\n';
+    }
+    out[off] = 0;
+    return out;
+}
+
+char *esc_buffer_viewport_line_text(const esc_buffer *b, int32_t row) {
+    if (!b)
+        return esc_strdup_empty();
+    const esc_line *ln = esc_buffer_view_line(b, row);
+    if (!ln)
+        return esc_strdup_empty();
+    char *line = esc_line_text(ln);
+    if (!line)
+        return NULL;
+    line[esc_rtrim_ascii_spaces(line, strlen(line))] = '\0';
+    return line;
+}
+
+char *esc_buffer_viewport_text(const esc_buffer *b) {
+    if (!b)
+        return esc_strdup_empty();
+    size_t cap = (size_t)b->rows * ((size_t)b->cols * 64 + 1) + 1;
+    char *out = malloc(cap);
+    if (!out)
+        return NULL;
+    size_t off = 0;
+    for (int32_t r = 0; r < b->rows; ++r) {
+        const esc_line *ln = esc_buffer_view_line(b, r);
+        char *line = ln ? esc_line_text(ln) : NULL;
+        if (!line) {
+            free(out);
+            return NULL;
+        }
+        size_t n = esc_rtrim_ascii_spaces(line, strlen(line));
         memcpy(out + off, line, n);
         off += n;
         free(line);

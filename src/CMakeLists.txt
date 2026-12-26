@@ -106,6 +106,7 @@ install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/../include/escapade
     FILES_MATCHING
         PATTERN "*.h"
         PATTERN "*.hpp"
+        PATTERN "escapade_telnet.h" EXCLUDE
 )
 
 set_target_properties(escapade_core PROPERTIES EXPORT_NAME core)
@@ -150,4 +151,53 @@ endif()
 option(ESC_WARNINGS_AS_ERRORS "Treat core warnings as errors" OFF)
 if(ESC_WARNINGS_AS_ERRORS)
     target_compile_options(escapade_core PRIVATE -Werror)
+endif()
+
+if(ESC_BUILD_TELNET)
+    add_library(escapade_telnet STATIC telnet.c)
+    set_target_properties(escapade_telnet PROPERTIES
+        C_STANDARD          11
+        C_STANDARD_REQUIRED ON
+        C_EXTENSIONS        OFF
+        POSITION_INDEPENDENT_CODE ON
+        C_VISIBILITY_PRESET hidden
+        EXPORT_NAME         telnet
+    )
+    target_compile_definitions(escapade_telnet
+        PRIVATE ESC_BUILDING=1
+        PUBLIC ESC_HAVE_TELNET=1)
+    target_link_libraries(escapade_telnet
+        PUBLIC escapade
+        PRIVATE $<BUILD_INTERFACE:escapade_telnetty>)
+    target_compile_options(escapade_telnet PRIVATE
+        $<$<C_COMPILER_ID:GNU,Clang,AppleClang>:
+            -Wall -Wextra -Wpedantic -Wshadow
+            -Wstrict-aliasing=2 -Wcast-align -Wnull-dereference
+        >
+    )
+    if(ESC_WARNINGS_AS_ERRORS)
+        target_compile_options(escapade_telnet PRIVATE -Werror)
+    endif()
+    find_package(ZLIB)
+    if(ZLIB_FOUND)
+        target_link_libraries(escapade_telnet PRIVATE ZLIB::ZLIB)
+        target_compile_definitions(escapade_telnet PRIVATE ESC_HAVE_ZLIB=1)
+        set(ESC_TELNET_HAVE_ZLIB 1 PARENT_SCOPE)
+    endif()
+    add_library(ESCapade::telnet ALIAS escapade_telnet)
+    install(TARGETS escapade_telnet
+        EXPORT ESCapadeTargets
+        LIBRARY DESTINATION lib
+        ARCHIVE DESTINATION lib)
+    install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/../include/escapade/escapade_telnet.h
+        DESTINATION include/escapade)
+    set(ESC_TELNET_PC_LIBS "-lescapade_telnet")
+    if(ZLIB_FOUND)
+        set(ESC_TELNET_PC_LIBS "${ESC_TELNET_PC_LIBS} -lz")
+    endif()
+    configure_file(
+        "${CMAKE_SOURCE_DIR}/cmake/escapade-telnet.pc.in"
+        "${CMAKE_BINARY_DIR}/escapade-telnet.pc"
+        @ONLY)
+    install(FILES "${CMAKE_BINARY_DIR}/escapade-telnet.pc" DESTINATION lib/pkgconfig)
 endif()

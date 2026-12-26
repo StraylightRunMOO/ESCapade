@@ -1,4 +1,4 @@
-# ESCapade 1.0.0-rc3
+# ESCapade 1.0.0-rc4
 
 A C11 terminal core with OpenGL 3.3 and WebGL2 renderers, a C++17 RAII facade,
 TypeScript bindings, and a GLFW/Dear ImGui TELNET demo.
@@ -54,8 +54,10 @@ cmake --build build-demo -j4
 ./build-demo/apps/imgui_demo/escapade_demo --connect tcp://towel.blinkenlights.nl:23
 ```
 
-Drag to select; Ctrl+Shift+C copies and Ctrl+Shift+V pastes. The Shader window
-accepts Shadertoy-style `mainImage` source and can restore the default pass.
+Drag to select; Ctrl+Shift+C copies and Ctrl+Shift+V pastes. Ctrl+Shift+T copies
+the viewport UTF-8 (`esc_terminal_text`) because GLFW/ImGui have no AT tree.
+The Shader window accepts Shadertoy-style `mainImage` source and can restore
+the default pass. The Screen text window shows the same dump.
 Framebuffer scale controls physical font size. The pinned suspenders scheduler
 supports one active demo network session per process; the thread backend can
 open multiple sessions. Separate terminal objects remain independent.
@@ -78,6 +80,18 @@ int main(void) {
     return 0;
 }
 ```
+
+`examples/simple_terminal.c` writes a short ANSI tour and prints the viewport
+with `esc_terminal_text`. `examples/cpp_terminal.cpp` uses the C++17 facade.
+`examples/demo_reel.c` generates an original MIT ANSI/UTF-8 sequence (truecolor,
+plasma, CUP cube, Unicode, DECSTBM, cell storm) — the generator is the
+compressed embed; `--record` / `--play` / `--baud` capture or replay a stream.
+With `ESC_BUILD_TELNET=ON` (the native Unix default), `examples/telnet_client.c`
+is a host-pumped POSIX client over Telnetty C 1.2.1. Link `ESCapade::telnet`
+for those symbols; the ImGui demo does not use that target. On Linux with the
+GL renderer, `examples/gl_terminal.c` is an EGL pbuffer sample: bundled fonts
+plus fallback faces, coverage AA on/off, a `mainImage` tint, and the same
+UTF-8 dump. Identity, tint and CRT phosphor GLSL live in `examples/shaders/`.
 
 Attach a renderer configured for a current GL context to display the buffer.
 The caller owns the renderer and detaches it before destruction. Font rendering
@@ -134,6 +148,16 @@ target_link_libraries(my_terminal PRIVATE ESCapade::escapade)
 Font-enabled packages include the pinned FreeType/HarfBuzz static libraries.
 A font-enabled consumer needs a C++ linker for HarfBuzz, even if its own source
 uses C. Headless packages require only the C core and platform thread library.
+pkg-config files are `escapade.pc` and, when Telnet is enabled, `escapade-telnet.pc`.
+
+```cmake
+if(TARGET ESCapade::telnet)
+    target_link_libraries(my_terminal PRIVATE ESCapade::telnet)
+endif()
+```
+
+The implemented VT/ANSI subset is listed in [docs/vt.md](docs/vt.md). Changes
+for this candidate are in [CHANGELOG.md](CHANGELOG.md).
 
 ## Browser build and TypeScript
 
@@ -164,8 +188,17 @@ terminal.start();
 The wrapper owns the WebGL context and animation loop. `destroy()` is idempotent.
 Use `addFont(bytes, style)` for explicit fallback faces, `setFontSize(size, scale)`
 for DPI changes, and `onData` to supply an application transport. Input wiring in
-`input.ts` handles keys, drag selection, clipboard, and sanitized paste. Browser
-TELNET transport bridging is outside this release.
+`input.ts` handles keys, drag selection, clipboard, sanitized paste, optional
+Pointer Events (one-finger scroll, long-press word select), a hidden IME textarea
+for mobile OS keyboards, and Apple-style inertial scrollback (pixel remainder plus
+`0.998^dt_ms` flick decay). The demo page auto-plays the original MIT reel, loads
+a CRT phosphor `mainImage` (identity when `prefers-reduced-motion` is set), and
+keeps a hidden ARIA text mirror of `text()` for screen readers. The IME field is
+the keyboard target; the canvas is `aria-hidden`. Browser TELNET transport bridging
+is outside this release.
+
+Screen-reader integration, the viewport dump API, and native AT limits are in
+[docs/accessibility.md](docs/accessibility.md).
 
 ## Behavior and ownership
 
@@ -175,8 +208,10 @@ TELNET transport bridging is outside this release.
   addressing, character/line insertion and deletion, erasure, save/restore,
   alternate screens, cursor visibility, title events and cursor reports.
   DECSTBM scrolling regions, history navigation, bracketed paste, OSC palette
-  changes, OSC 8 hyperlinks, OSC 52 clipboard request events and xterm mouse
-  reporting are supported. Paragraph bidi resolution and color emoji are not supported.
+  changes, OSC 8 hyperlinks, OSC 52 clipboard request events, xterm mouse
+  reporting, DSR 5/6 and ED 3 (screen plus history) are supported. The full
+  implemented subset is in [docs/vt.md](docs/vt.md). Paragraph bidi resolution
+  and color emoji are not supported.
 - Wide glyphs use a lead cell plus a width-zero continuation. Edits clear split
   clusters. Selection returns logical UTF-8, skips continuations and joins soft
   wraps. A cell holds up to 16 grapheme scalars; excess scalars replace the last
@@ -187,7 +222,8 @@ TELNET transport bridging is outside this release.
 - Event data is borrowed for the duration of the callback. A callback must not
   destroy or reenter its emitting terminal. Unregister before destroying callback
   context. Cell pointers are borrowed until the next mutation. Free selection
-  strings with `esc_string_free`.
+  and viewport dump strings (`esc_terminal_text`, `esc_terminal_line_text`) with
+  `esc_string_free`.
 - Main-screen resize reflows soft-wrapped paragraphs across screen and history,
   preserving explicit newlines, written spaces, cell styles, links and graphemes.
   Wide characters stay intact; a one-column viewport retains their cluster until

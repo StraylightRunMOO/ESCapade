@@ -15,6 +15,11 @@ const fs = require('node:fs');
    assert.match(await page.title(),/ESCapade/);
    assert.ok(await page.locator('canvas').isVisible());
    assert.equal(await page.locator('vite-error-overlay').count(),0);
+   await page.evaluate(() => {
+    const btn = document.getElementById('reel-play');
+    if (btn && /Skip/.test(btn.textContent || '')) btn.click();
+   });
+   await page.waitForFunction(() => /Play/.test(document.getElementById('reel-play')?.textContent || ''));
    await page.evaluate(bytes=>escapade.addFont(Uint8Array.from(bytes)), [...fs.readFileSync(`${__dirname}/../test/fonts/CJKFixture.otf`)]);
    await page.evaluate(()=>{
     escapade.stop();escapade.reset();escapade.write('\x1b[?25l');
