@@ -24,7 +24,7 @@
 
 #define ESC_MAX_PARAMS 16
 #define ESC_OSC_BUF_MAX 4096
-#define ESC_STRING_MAX (2u * 1024u * 1024u)
+#define ESC_STRING_MAX ((size_t)2 * 1024u * 1024u)
 #define ESC_INTERMEDIATE_MAX 4
 
 /* xterm/ANSI 256-color palette (compressed from the legacy init_color_palette).
@@ -1227,9 +1227,7 @@ static void esc_process_byte(esc_parser *p, uint8_t b) {
         } else if (b >= 0x20 && b <= 0x2F) {
             esc_parser_add_intermediate(p, (char)b);
             esc_transition(p, ESC_PS_DCS_INTERMEDIATE);
-        } else if (b == 0x07) {
-            esc_transition(p, ESC_PS_GROUND);
-        } else if (p->osc_saw_esc && b == 0x5C) {
+        } else if (b == 0x07 || (p->osc_saw_esc && b == 0x5C)) {
             esc_transition(p, ESC_PS_GROUND);
         } else if (b == 0x1B) {
             p->osc_saw_esc = true;
@@ -1249,9 +1247,7 @@ static void esc_process_byte(esc_parser *p, uint8_t b) {
         } else if (b >= 0x20 && b <= 0x2F) {
             esc_parser_add_intermediate(p, (char)b);
             esc_transition(p, ESC_PS_DCS_INTERMEDIATE);
-        } else if (b == 0x07) {
-            esc_transition(p, ESC_PS_GROUND);
-        } else if (p->osc_saw_esc && b == 0x5C) {
+        } else if (b == 0x07 || (p->osc_saw_esc && b == 0x5C)) {
             esc_transition(p, ESC_PS_GROUND);
         } else if (b == 0x1B) {
             p->osc_saw_esc = true;
@@ -1266,9 +1262,7 @@ static void esc_process_byte(esc_parser *p, uint8_t b) {
             esc_transition(p, b == 'q' ? ESC_PS_DCS_PASSTHROUGH : ESC_PS_DCS_IGNORE);
         } else if (b >= 0x20 && b <= 0x2F) {
             esc_parser_add_intermediate(p, (char)b);
-        } else if (b == 0x07) {
-            esc_transition(p, ESC_PS_GROUND);
-        } else if (p->osc_saw_esc && b == 0x5C) {
+        } else if (b == 0x07 || (p->osc_saw_esc && b == 0x5C)) {
             esc_transition(p, ESC_PS_GROUND);
         } else if (b == 0x1B) {
             p->osc_saw_esc = true;
@@ -1276,9 +1270,7 @@ static void esc_process_byte(esc_parser *p, uint8_t b) {
         break;
 
     case ESC_PS_DCS_IGNORE:
-        if (b == 0x07)
-            esc_transition(p, ESC_PS_GROUND);
-        else if (p->osc_saw_esc && b == 0x5C)
+        if (b == 0x07 || (p->osc_saw_esc && b == 0x5C))
             esc_transition(p, ESC_PS_GROUND);
         else if (b == 0x1B)
             p->osc_saw_esc = true;
