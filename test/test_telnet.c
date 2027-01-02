@@ -117,11 +117,11 @@ ESC_TEST(telnet, loopback_feeds_terminal) {
     esc_telnet_opts o;
     esc_telnet_session *s;
     esc_terminal *t;
-    const uint8_t hello[] = "HELLO";
+    const uint8_t hello[] = {255, 253, 31, 'H', 'E', 'L', 'L', 'O'};
     int spins;
     memset(&peer, 0, sizeof peer);
     peer.reply = hello;
-    peer.reply_len = sizeof hello - 1;
+    peer.reply_len = sizeof hello;
     ASSERT_EQ_INT(telnet_listen(&peer), 0);
     ASSERT_EQ_INT(pthread_create(&thr, NULL, telnet_peer_main, &peer), 0);
 
@@ -147,6 +147,15 @@ ESC_TEST(telnet, loopback_feeds_terminal) {
     pthread_join(thr, NULL);
     close(peer.listen_fd);
     ASSERT_TRUE(peer.got_len >= 4);
+    static const uint8_t naws[] = {255, 250, 31, 0, 80, 0, 24, 255, 240};
+    bool saw_naws = false;
+    for (size_t i = 0; i + sizeof naws <= peer.got_len; ++i) {
+        if (memcmp(peer.got + i, naws, sizeof naws) == 0) {
+            saw_naws = true;
+            break;
+        }
+    }
+    ASSERT_TRUE(saw_naws);
     esc_terminal_destroy(t);
 }
 

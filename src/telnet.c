@@ -43,7 +43,8 @@ struct esc_telnet_session {
     telnetty_context_t *tn;
     esc_terminal *feed;
     char ttype[65];
-    bool dead;
+    bool dead, naws_enabled, naws_pending;
+    uint16_t naws_cols, naws_rows;
 };
 
 void esc_telnet_opts_default(esc_telnet_opts *out) {
@@ -173,8 +174,13 @@ esc_telnet_session *esc_telnet_open(const esc_telnet_opts *opts) {
         free(s);
         return NULL;
     }
-    if (opts->enable_naws)
-        telnetty_enable_naws(s->tn);
+    s->naws_enabled = opts->enable_naws;
+    if (s->naws_enabled &&
+        (telnetty_set_option_support(s->tn, TELNETTY_TELOPT_NAWS, 1, 0) ||
+         telnetty_send_option(s->tn, TELNETTY_WILL, TELNETTY_TELOPT_NAWS))) {
+        esc_telnet_close(s);
+        return NULL;
+    }
     telnetty_enable_ttype(s->tn, 64);
 #ifdef ESC_HAVE_ZLIB
     if (opts->enable_mccp2 && telnetty_enable_mccp2(s->tn, 6) != 0) {
@@ -196,6 +202,14 @@ void esc_telnet_close(esc_telnet_session *s) {
     if (s->fd >= 0)
         close(s->fd);
     free(s);
+}
+
+static void send_pending_naws(esc_telnet_session *s) {
+    if (!s->naws_pending || s->dead ||
+        telnetty_get_option_state(s->tn, TELNETTY_TELOPT_NAWS, true) != TELNETTY_Q_YES)
+        return;
+    if (telnetty_send_window_size(s->tn, s->naws_cols, s->naws_rows) == 0)
+        s->naws_pending = false;
 }
 
 bool esc_telnet_pump(esc_telnet_session *s, esc_terminal *term) {
@@ -239,6 +253,7 @@ bool esc_telnet_pump(esc_telnet_session *s, esc_terminal *term) {
     }
     if (pfd.revents & (POLLHUP | POLLERR | POLLNVAL))
         s->dead = true;
+    send_pending_naws(s);
     (void)drain_out(s);
     s->feed = NULL;
     return !s->dead;
@@ -255,7 +270,11 @@ void esc_telnet_notify_resize(esc_telnet_session *s, int32_t cols, int32_t rows)
         cols = 65535;
     if (rows > 65535)
         rows = 65535;
-    telnetty_send_window_size(s->tn, (uint16_t)cols, (uint16_t)rows);
+    if (!s->naws_enabled) return;
+    s->naws_cols = (uint16_t)cols;
+    s->naws_rows = (uint16_t)rows;
+    s->naws_pending = true;
+    send_pending_naws(s);
     (void)drain_out(s);
 }
 
