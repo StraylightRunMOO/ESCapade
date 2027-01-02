@@ -117,6 +117,12 @@ static bool esc_base64_decode(const char *in, size_t in_len, uint8_t **out, size
             buf[n++] = (uint8_t)((acc >> bits) & 0xFFu);
         }
     }
+    /* An entirely empty decode cannot describe an image. Do not expose
+     * an allocated but unwritten buffer to the pixel conversion path. */
+    if (!n) {
+        free(buf);
+        return false;
+    }
     *out = buf;
     *out_len = n;
     return true;
@@ -203,7 +209,7 @@ static bool esc_png_decode(const uint8_t *data, size_t len, int32_t *ow, int32_t
     bool seen_ihdr = false, seen_iend = false;
     while (off + 12 <= len && !seen_iend) {
         uint32_t clen = esc_be32(data + off);
-        if (off + 12u + clen > len) {
+        if ((size_t)clen > len - off - 12u) {
             free(idat);
             return false;
         }
@@ -250,8 +256,12 @@ static bool esc_png_decode(const uint8_t *data, size_t len, int32_t *ow, int32_t
                 idat = n;
                 idat_cap = ncap;
             }
-            memcpy(idat + idat_len, chunk, clen);
-            idat_len += clen;
+            /* Empty IDAT chunks are legal; do not form a NULL pointer
+             * or call memcpy with a NULL destination even for zero bytes. */
+            if (clen) {
+                memcpy(idat + idat_len, chunk, clen);
+                idat_len += clen;
+            }
         } else if (memcmp(type, "IEND", 4) == 0) {
             seen_iend = true;
         }

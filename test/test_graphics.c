@@ -182,6 +182,23 @@ ESC_TEST(graphics, kitty_png) {
     esc_terminal_destroy(t);
 }
 
+ESC_TEST(graphics, kitty_png_empty_idat) {
+    /* A zero-length IDAT preceding the existing non-empty IDAT is legal. */
+    static const uint8_t empty_idat[] = {
+        0, 0, 0, 0, 'I', 'D', 'A', 'T', 0x35, 0xaf, 0x06, 0x1e};
+    uint8_t png[sizeof k_png_1x1 + sizeof empty_idat];
+    memcpy(png, k_png_1x1, 33);
+    memcpy(png + 33, empty_idat, sizeof empty_idat);
+    memcpy(png + 33 + sizeof empty_idat, k_png_1x1 + 33, sizeof k_png_1x1 - 33);
+    char b64[256], seq[512];
+    b64_encode(png, sizeof png, b64, sizeof b64);
+    snprintf(seq, sizeof seq, "\\x1b_Ga=T,f=100,i=5,q=2;%s\\x1b\\\\", b64);
+    esc_terminal *t = mk_term(40, 12);
+    feed(t, seq);
+    ASSERT_EQ_INT((int)esc_terminal_image_count(t), 1);
+    esc_terminal_destroy(t);
+}
+
 ESC_TEST(graphics, iterm2_inline_png) {
     esc_terminal *t = mk_term(40, 12);
     char b64[256];
@@ -198,3 +215,10 @@ ESC_TEST(graphics, iterm2_inline_png) {
     esc_terminal_destroy(t);
 }
 #endif
+
+ESC_TEST(graphics, kitty_empty_decoded_payload) {
+    esc_terminal *t = mk_term(40, 12);
+    feed(t, "\\x1b_Ga=T,f=24,s=1,v=1,i=9,q=2;=\\x1b\\\\");
+    ASSERT_EQ_INT((int)esc_terminal_image_count(t), 0);
+    esc_terminal_destroy(t);
+}
