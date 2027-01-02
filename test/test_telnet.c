@@ -70,7 +70,10 @@ static int telnet_listen(telnet_peer *p) {
     setsockopt(p->listen_fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
     memset(&addr, 0, sizeof addr);
     addr.sin_family = AF_INET;
-    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    if (inet_pton(AF_INET, "127.0.0.1", &addr.sin_addr) != 1) {
+        close(p->listen_fd);
+        return -1;
+    }
     addr.sin_port = 0;
     if (bind(p->listen_fd, (struct sockaddr *)&addr, sizeof addr) != 0) {
         close(p->listen_fd);

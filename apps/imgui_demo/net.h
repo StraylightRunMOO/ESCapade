@@ -3,7 +3,7 @@
  *
  * Two backends implement this interface:
  *   - net_suspenders.c (Linux, when ESC_USE_SUSPENDERS=ON):
- *       suspenders.h coroutines + io_uring + Telnetty IAC parser.
+ *       suspenders.h coroutines + io_uring/poll + Telnetty IAC parser.
  *   - net_thread.cpp (macOS, and Linux when suspenders is disabled):
  *       std::thread + blocking POSIX socket + Telnetty.
  *
@@ -18,7 +18,7 @@
  *   - Negotiate NAWS at connect time; net_resize() updates the peer.
  *
  * The on_bytes callback contract:
- *   - Called with NULL/0 when the connection closes cleanly (EOF). The
+ *   - Called with NULL/0 when the connection ends (EOF or transport failure). The
  *     handle becomes invalid for subsequent send/resize after this; only
  *     net_close() is allowed.
  *   - Never called after net_close() returns.
@@ -38,7 +38,7 @@ extern "C" {
 typedef struct net_session net_session;
 
 /* Receives decoded application bytes from the peer. `bytes==NULL && len==0`
- * means EOF / clean close. Runs on the backend's worker context, not the
+ * means EOF or transport failure. Runs on the backend's worker context, not the
  * GUI thread — do not touch ImGui or GL state here. */
 typedef void (*net_on_bytes_fn)(const uint8_t* bytes, size_t len, void* user);
 
@@ -50,7 +50,9 @@ net_session* net_open(const char* uri,
                       void* user);
 
 /* Send keystrokes / mouse / arbitrary input to the peer. Thread-safe with
- * respect to the backend worker; callers may invoke from the GUI thread. */
+ * respect to the backend worker; callers may invoke from the GUI thread.
+ * The Suspenders backend copies into a bounded 1 MiB queue and closes the
+ * session on overflow (this legacy void API cannot return backpressure). */
 void net_send(net_session* s, const uint8_t* bytes, size_t len);
 
 /* Update the peer with a new terminal size (NAWS subneg). Idempotent;
@@ -66,9 +68,8 @@ void net_close(net_session* s);
 const char* net_backend_name(void);
 
 /* Tick the network runtime. Backends that own no event loop of their own
- * (the suspenders backend, when running in option-(a) GUI-pumped mode)
- * advance their coroutines here. The thread backend's implementation is a
- * no-op. The demo calls this once per rendered frame regardless of which
+ * can advance their work here. Both current backends own their runtime
+ * on a dedicated thread, so this is a no-op. The demo calls this once per rendered frame regardless of which
  * backend is linked, so the call site stays #ifdef-free. */
 void net_pump(void);
 
@@ -77,3 +78,4 @@ void net_pump(void);
 #endif
 
 #endif /* ESC_DEMO_NET_H */
+

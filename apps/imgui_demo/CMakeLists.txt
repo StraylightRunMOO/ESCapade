@@ -40,14 +40,6 @@ add_executable(escapade_demo
 
 # Network backend — exactly one TU.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND ESC_USE_SUSPENDERS)
-    find_package(Python3 REQUIRED COMPONENTS Interpreter)
-    execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tools/prepare_suspenders.py"
-        "${suspenders_SOURCE_DIR}/include/suspenders.h" "${CMAKE_CURRENT_BINARY_DIR}/suspenders_pump.h"
-        RESULT_VARIABLE ESC_GENERATE_RESULT)
-    if(NOT ESC_GENERATE_RESULT EQUAL 0)
-        message(FATAL_ERROR "ESCapade network adapter generation failed")
-    endif()
-    target_include_directories(escapade_demo PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
     target_sources(escapade_demo PRIVATE net_suspenders.c)
     # suspenders.h uses Memento on its dedicated worker; the core's
     # memory.c provides the single allocator implementation.
@@ -111,5 +103,13 @@ if(ESC_BUILD_TESTS)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     add_test(NAME network_replay COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tools/network_replay.py"
         $<TARGET_FILE:escapade_net_replay> "${CMAKE_CURRENT_BINARY_DIR}/network-replay.bin")
-    set_tests_properties(network_replay PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 30)
+    set_tests_properties(network_replay PROPERTIES TIMEOUT 30)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND ESC_USE_SUSPENDERS)
+        foreach(_mode IN ITEMS pressure cancel)
+            add_test(NAME network_replay_${_mode} COMMAND "${Python3_EXECUTABLE}"
+                "${CMAKE_SOURCE_DIR}/tools/network_pressure.py"
+                $<TARGET_FILE:escapade_net_replay> "${CMAKE_CURRENT_BINARY_DIR}/network-${_mode}.bin" ${_mode})
+            set_tests_properties(network_replay_${_mode} PROPERTIES TIMEOUT 30)
+        endforeach()
+    endif()
 endif()

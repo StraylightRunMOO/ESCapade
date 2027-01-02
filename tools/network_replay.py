@@ -20,9 +20,13 @@ with socket.socket() as server:
  worker=threading.Thread(target=peer,daemon=True);worker.start()
  result=subprocess.run([binary,f'tcp://127.0.0.1:{server.getsockname()[1]}',str(output)],timeout=15)
  if result.returncode==77:
-  print('PENDING: backend unavailable (io_uring denied or missing)');sys.exit(77)
+  print('FAIL: backend unavailable');sys.exit(77)
  worker.join(timeout=2)
  if result.returncode:sys.exit(result.returncode)
  assert output.read_bytes()==expected,(output.read_bytes(),expected)
- assert b'A\xff\xffB' in b''.join(received),received
+ wire = b''.join(received)
+ assert b'A\xff\xffB' in wire, received
+ assert b'\xff\xfb\x1f' in wire, received
+ assert b'\xff\xfa\x1f\x00\x50\x00\x18\xff\xf0' in wire, received
  print('PASS: fragmented TELNET bytes, IAC escaping, EOF and joined teardown')
+

@@ -21,7 +21,7 @@ FetchContent_Declare(
 FetchContent_Declare(
     memento
     GIT_REPOSITORY https://github.com/StraylightRunMOO/memento.git
-    GIT_TAG        5d61027fe061675b2945d6c5ae9a8c465cb16ada # v3.1.1 (peeled tag)
+    GIT_TAG        51bea71112347bb48770a05decaed1de23901c46 # integrated consumer-header fix
 )
 
 # ---------------------------------------------------------------------------
@@ -31,18 +31,17 @@ FetchContent_Declare(
 FetchContent_Declare(
     telnetty
     GIT_REPOSITORY https://github.com/StraylightRunMOO/telnetty.h.git
-    GIT_TAG        cea57bd22d9dd1686968886ce069de2eee775d0f # Telnetty C 1.2.1
+    GIT_TAG        7a1b19ea09584dee169202ec1dc9750dfc879707 # integrated output credit API
 )
 
 # ---------------------------------------------------------------------------
-# suspenders.h — Linux-only stackful coroutine runtime + io_uring + zero-copy
-# channels + QoS scheduler. Drives the ImGui demo's network loop on Linux.
-# In-house library; macOS support (kqueue backend) deferred post-v1.
+# suspenders.h — stackful coroutine runtime + QoS scheduler.
+# The native demo enables it on Linux, with io_uring and a poll fallback.
 # ---------------------------------------------------------------------------
 FetchContent_Declare(
     suspenders
     GIT_REPOSITORY https://github.com/StraylightRunMOO/suspenders.h.git
-    GIT_TAG        e7dd9c53590ec4c75ec72ae84928c6fc3acad809
+    GIT_TAG        694abe116d141705ab15dfa26dbd0e583d7ce8a1
 )
 
 # ---------------------------------------------------------------------------
@@ -135,7 +134,7 @@ if(ESC_BUILD_IMGUI_DEMO)
     endif()
     set(ESC_IMGUI_SOURCE_DIR "${imgui_SOURCE_DIR}" CACHE INTERNAL "")
 
-    # suspenders.h is Linux-only and gated by ESC_USE_SUSPENDERS. We
+    # The native demo gates Suspenders on Linux via ESC_USE_SUSPENDERS. We
     # populate without MakeAvailable for the same reason as halyard/memento:
     # its CMakeLists pulls examples/tests we don't want.
     if(ESC_USE_SUSPENDERS)
@@ -147,11 +146,16 @@ if(ESC_BUILD_IMGUI_DEMO)
         target_include_directories(escapade_suspenders INTERFACE
             "${suspenders_SOURCE_DIR}/include"
         )
-        # liburing is a hard requirement on Linux; surface a clear error
-        # rather than failing deep inside the demo build.
-        find_package(PkgConfig REQUIRED)
-        pkg_check_modules(URING REQUIRED IMPORTED_TARGET liburing>=2.0)
-        target_link_libraries(escapade_suspenders INTERFACE PkgConfig::URING)
+        # Compile the poll backend when liburing development files are absent.
+        find_package(PkgConfig QUIET)
+        if(PkgConfig_FOUND)
+            pkg_check_modules(URING QUIET IMPORTED_TARGET liburing>=2.0)
+        endif()
+        if(TARGET PkgConfig::URING)
+            target_link_libraries(escapade_suspenders INTERFACE PkgConfig::URING)
+        else()
+            target_compile_definitions(escapade_suspenders INTERFACE SUSPENDERS_FORCE_POLL=1)
+        endif()
     endif()
 endif()
 

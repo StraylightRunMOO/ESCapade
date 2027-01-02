@@ -38,21 +38,20 @@ else()
 endif()
 option(ESC_BUILD_GL_RENDERER "Build the OpenGL 3.3 native renderer backend" ${_default_gl})
 
-# suspenders.h is Linux-only (io_uring). Default ON when we're on Linux and
-# building the ImGui demo; OFF everywhere else. macOS path stays on the
-# blocking-socket reader thread until we add a kqueue backend to suspenders.h.
+# Enable Suspenders in the native Linux demo (io_uring or poll).
+# The macOS demo retains the blocking-socket thread backend.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT EMSCRIPTEN)
     set(_default_suspenders ON)
 else()
     set(_default_suspenders OFF)
 endif()
 option(ESC_USE_SUSPENDERS
-    "Use suspenders.h coroutines + io_uring for the ImGui demo's network loop (Linux only)"
+    "Use suspenders.h coroutines + io_uring/poll for the ImGui demo's network loop (Linux only)"
     ${_default_suspenders})
 
 if(ESC_USE_SUSPENDERS AND NOT (CMAKE_SYSTEM_NAME STREQUAL "Linux"))
     message(FATAL_ERROR
-        "ESC_USE_SUSPENDERS=ON requires Linux (io_uring). "
+        "ESC_USE_SUSPENDERS=ON requires Linux in the current demo. "
         "Disable with -DESC_USE_SUSPENDERS=OFF on this platform.")
 endif()
 

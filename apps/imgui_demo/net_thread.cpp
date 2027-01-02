@@ -136,7 +136,12 @@ static void worker_main(net_session *s) {
     uint8_t buf[8192];
 
     /* Kick off NAWS — Telnetty queues a WILL NAWS into the out buffer. */
-    telnetty_enable_naws(s->tn);
+    if (telnetty_set_option_support(s->tn, TELNETTY_TELOPT_NAWS, 1, 0) ||
+        telnetty_send_option(s->tn, TELNETTY_WILL, TELNETTY_TELOPT_NAWS)) {
+        s->stop.store(true, std::memory_order_release);
+        if (s->on_bytes) s->on_bytes(nullptr, 0, s->on_bytes_user);
+        return;
+    }
     wake_worker(s);
 
     while (!s->stop.load(std::memory_order_acquire)) {
@@ -158,16 +163,6 @@ static void worker_main(net_session *s) {
             }
         }
 
-        /* Pump any pending NAWS update (size changed since last loop). */
-        uint32_t sz = s->pending_size.exchange(0, std::memory_order_acq_rel);
-        if (sz != 0) {
-            uint16_t cols = static_cast<uint16_t>(sz >> 16);
-            uint16_t rows = static_cast<uint16_t>(sz & 0xFFFF);
-            telnetty_send_window_size(s->tn, cols, rows);
-            /* If NAWS hasn't completed yet the size is buffered for after
-             * the WILL/DO handshake settles; we'll re-fire on next loop. */
-        }
-
         /* Drain inbound socket bytes. */
         if (pfds[0].revents & POLLIN) {
             ssize_t n = ::recv(s->sock_fd, buf, sizeof buf, 0);
@@ -182,6 +177,21 @@ static void worker_main(net_session *s) {
                 if (s->on_bytes)
                     s->on_bytes(nullptr, 0, s->on_bytes_user);
                 break;
+            }
+        }
+
+        /* Do not consume the latest size before the peer accepts WILL NAWS. */
+        if (telnetty_get_option_state(s->tn, TELNETTY_TELOPT_NAWS, true) == TELNETTY_Q_YES) {
+            uint32_t sz = s->pending_size.exchange(0, std::memory_order_acq_rel);
+            if (sz != 0) {
+                uint8_t payload[4] = {static_cast<uint8_t>(sz >> 24),
+                                      static_cast<uint8_t>(sz >> 16),
+                                      static_cast<uint8_t>(sz >> 8),
+                                      static_cast<uint8_t>(sz)};
+                if (telnetty_send_subnegotiation(s->tn, TELNETTY_TELOPT_NAWS, payload, sizeof payload) < 0) {
+                    if (s->on_bytes) s->on_bytes(nullptr, 0, s->on_bytes_user);
+                    break;
+                }
             }
         }
 
